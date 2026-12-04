@@ -37,7 +37,7 @@ npm install
 npm run dev
 ```
 
-Dev-сервер проксирует `/api` на `http://localhost:8080`; для другого адреса задайте `VITE_API_PROXY_TARGET`. Клиент использует Telegram `initData` для входа и не подменяет его тестовыми данными. Для проверки авторизации откройте приложение через Telegram; вне Telegram отобразится подсказка. В production задайте `VITE_API_BASE_URL` (по умолчанию `/api/v1`, same-origin) и укажите публичный origin фронтенда в `CORS_ALLOWED_ORIGINS`.
+Dev-сервер проксирует `/api` на `http://localhost:8080`; для другого адреса задайте `VITE_API_PROXY_TARGET`. Для доступа через Cloudflare Quick Tunnel перед запуском укажите только hostname из выданной ссылки: `$env:VITE_ALLOWED_HOSTS = "example.trycloudflare.com"`. Несколько разрешённых hostname можно перечислить через запятую. Клиент использует Telegram `initData` для входа и не подменяет его тестовыми данными. Для проверки авторизации откройте приложение через Telegram; вне Telegram отобразится подсказка. В production задайте `VITE_API_BASE_URL` (по умолчанию `/api/v1`, same-origin) и укажите публичный origin фронтенда в `CORS_ALLOWED_ORIGINS`.
 
 `npm run build` проверяет типы TypeScript и создаёт production-сборку в `frontend/dist`.
 
