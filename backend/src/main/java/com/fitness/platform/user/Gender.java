@@ -1,0 +1,8 @@
+package com.fitness.platform.user;
+
+public enum Gender {
+    MALE,
+    FEMALE,
+    OTHER,
+    PREFER_NOT_TO_SAY
+}
