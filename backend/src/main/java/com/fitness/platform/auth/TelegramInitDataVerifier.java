@@ -118,7 +118,7 @@ public class TelegramInitDataVerifier {
     }
 
     private byte[] telegramSecret(String botToken) {
-        return hmac(botToken.getBytes(StandardCharsets.UTF_8), "WebAppData".getBytes(StandardCharsets.UTF_8));
+        return hmac("WebAppData".getBytes(StandardCharsets.UTF_8), botToken);
     }
 
     private byte[] hmac(byte[] key, String data) {
