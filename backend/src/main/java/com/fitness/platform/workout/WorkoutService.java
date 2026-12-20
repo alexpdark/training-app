@@ -110,6 +110,12 @@ public class WorkoutService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.Optional<WorkoutResponse> getActiveWorkout(long userId) {
+        return workoutRepository.findFirstByUser_IdAndCompletedAtIsNullOrderByStartedAtDesc(userId)
+                .map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
     public List<WorkoutResponse> getWorkoutHistory(long userId, LocalDate from, LocalDate to) {
         if ((from == null) != (to == null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Both from and to dates are required");

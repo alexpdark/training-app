@@ -11,6 +11,7 @@ public interface WorkoutRepository extends JpaRepository<Workout, Long> {
     Optional<Workout> findByIdAndUser_Id(long workoutId, long userId);
 
     List<Workout> findAllByUser_IdAndCompletedAtIsNotNullOrderByCompletedAtDesc(long userId);
+    java.util.Optional<Workout> findFirstByUser_IdAndCompletedAtIsNullOrderByStartedAtDesc(long userId);
 
     List<Workout> findAllByUser_IdAndCompletedAtIsNotNullAndCompletedAtGreaterThanEqualAndCompletedAtLessThanOrderByCompletedAtDesc(
             long userId, Instant from, Instant to

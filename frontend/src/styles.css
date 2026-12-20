@@ -158,6 +158,10 @@ h2 { letter-spacing: -.04em; }
 .loader { width: 23px; height: 23px; margin: 23px 0 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .75s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .splash p { color: var(--muted); font-size: 11px; }
+.resume-workout-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; background: rgba(8, 15, 20, .68); }
+.resume-workout-dialog { width: min(100%, 420px); padding: 28px; border: 1px solid var(--tg-hint); border-radius: 22px; background: var(--tg-bg); box-shadow: 0 24px 80px rgba(0, 0, 0, .28); }
+.resume-workout-dialog h2 { margin: 8px 0; }
+.resume-workout-dialog > button { width: 100%; margin-top: 12px; }
 .workout-screen { min-height: 100dvh; padding-bottom: calc(24px + var(--safe-bottom)); background: #111312; }
 .workout-topbar { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; justify-content: space-between; height: 58px; padding: 0 20px; border-bottom: 1px solid var(--line); background: rgba(17,19,18,.95); backdrop-filter: blur(15px); }
 .workout-topbar .brand { gap: 8px; font-size: 10px; }
