@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Pageable;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
@@ -34,4 +35,14 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select payment from PaymentTransaction payment where payment.invoicePayload = :payload")
     Optional<PaymentTransaction> findByInvoicePayloadForUpdate(@Param("payload") String payload);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select payment from PaymentTransaction payment where payment.id = :id")
+    Optional<PaymentTransaction> findByIdForUpdate(@Param("id") long id);
+
+    @Query("select payment.id from PaymentTransaction payment where payment.status = :status " +
+            "and payment.updatedAt < :before order by payment.updatedAt")
+    java.util.List<Long> findRefundPendingIdsBefore(@Param("status") PaymentStatus status,
+                                                    @Param("before") Instant before,
+                                                    Pageable pageable);
 }

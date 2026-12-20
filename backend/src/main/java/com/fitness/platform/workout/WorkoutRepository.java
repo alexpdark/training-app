@@ -18,6 +18,10 @@ public interface WorkoutRepository extends JpaRepository<Workout, Long> {
 
     long countByUser_IdAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(long userId, Instant from, Instant to);
 
+    @Query("select count(workout) from Workout workout where workout.user.id = :userId " +
+            "and workout.programWorkout.program.id = :programId and workout.completedAt is not null")
+    long countCompletedByUserAndProgram(long userId, long programId);
+
     @Query(value = """
             select we.name_snapshot as "exerciseName",
                    max(ws.actual_weight_kg) as "maxWeightKg",

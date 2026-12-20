@@ -10,6 +10,7 @@ public interface ProgramPurchaseRepository extends JpaRepository<ProgramPurchase
     boolean existsByUser_IdAndProgram_IdAndRevokedAtIsNull(long userId, long programId);
     java.util.List<ProgramPurchase> findAllByUser_IdAndRevokedAtIsNullOrderByPurchasedAtDesc(long userId);
     java.util.Optional<ProgramPurchase> findByUser_IdAndProgram_IdAndRevokedAtIsNull(long userId, long programId);
+    java.util.Optional<ProgramPurchase> findByPaymentTransaction_Id(long transactionId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select purchase from ProgramPurchase purchase " +

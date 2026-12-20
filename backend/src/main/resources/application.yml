@@ -37,6 +37,9 @@ app:
     init-data-max-age: PT5M
   payment:
     invoice-ttl: ${PAYMENT_INVOICE_TTL:PT1H}
+    refund-window: ${PAYMENT_REFUND_WINDOW:PT48H}
+    refund-max-completed-workouts: ${PAYMENT_REFUND_MAX_COMPLETED_WORKOUTS:1}
+    refund-reconcile-after: ${PAYMENT_REFUND_RECONCILE_AFTER:PT10M}
 
 management:
   endpoints:

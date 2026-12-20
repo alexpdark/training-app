@@ -117,6 +117,22 @@ class PaymentServiceTest {
         verify(purchaseRepository).saveAndFlush(any());
     }
 
+    @Test
+    void retriesLocalRefundCompletionAfterTelegramRefundSucceeds() {
+        PurchaseRefundService.RefundRequest refund = new PurchaseRefundService.RefundRequest(
+                7L, 9L, 42L, "charge-1", 33L
+        );
+        when(refundService.begin(7L, 9L)).thenReturn(refund);
+        org.mockito.Mockito.doThrow(new IllegalStateException("temporary failure"))
+                .doThrow(new IllegalStateException("temporary failure"))
+                .doNothing().when(refundService).complete(refund);
+
+        paymentService.refundPurchase(7L, 9L);
+
+        verify(refundService, times(3)).complete(refund);
+        verify(telegramBotClient).refundStarPayment(42L, "charge-1");
+    }
+
     private PaymentTransaction pendingTransaction() {
         when(program.getPriceStars()).thenReturn(499);
         return new PaymentTransaction(user, program, "payload", Instant.now().plus(Duration.ofHours(1)));

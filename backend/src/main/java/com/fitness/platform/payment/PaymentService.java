@@ -86,7 +86,8 @@ public class PaymentService {
         }
         if (transaction.getStatus() == PaymentStatus.FAILED
                 || transaction.getExpiresAt() == null || !transaction.getExpiresAt().isAfter(Instant.now())) {
-            logger.warn("Processing successful Telegram payment for expired or failed invoice payload {}", payload);
+            logger.warn("Processing successful Telegram payment for expired or failed invoice transaction {}",
+                    transaction.getId());
         }
         Optional<PaymentTransaction> previousCharge = transactionRepository.findByTelegramChargeId(chargeId);
         if (previousCharge.isPresent() && !previousCharge.get().getId().equals(transaction.getId())) {
@@ -111,7 +112,26 @@ public class PaymentService {
             refundService.cancel(refund);
             throw exception;
         }
-        refundService.complete(refund);
+        RuntimeException failure = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                refundService.complete(refund);
+                return;
+            } catch (RuntimeException exception) {
+                failure = exception;
+                if (attempt < 3) {
+                    try {
+                        Thread.sleep(100L * attempt);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Refund completion was interrupted", interrupted);
+                    }
+                }
+            }
+        }
+        logger.error("Telegram refund succeeded but local completion remains pending for transaction {}",
+                refund.transactionId(), failure);
+        throw failure;
     }
 
     @Transactional(readOnly = true)
