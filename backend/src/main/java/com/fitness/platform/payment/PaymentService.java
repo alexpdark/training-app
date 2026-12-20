@@ -3,10 +3,7 @@ package com.fitness.platform.payment;
 import com.fitness.platform.program.AccessType;
 import com.fitness.platform.program.ProgramPurchase;
 import com.fitness.platform.program.ProgramPurchaseRepository;
-import com.fitness.platform.config.ApiRateLimiter;
 import org.springframework.http.HttpStatus;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,30 +14,25 @@ import java.util.Optional;
 
 @Service
 public class PaymentService {
-    private static final Logger logger = LoggerFactory.getLogger(PaymentService.class);
     private final PaymentTransactionRepository transactionRepository;
     private final ProgramPurchaseRepository purchaseRepository;
     private final TelegramBotClient telegramBotClient;
     private final PurchaseRefundService refundService;
     private final PaymentInvoiceService invoiceService;
-    private final ApiRateLimiter rateLimiter;
 
     public PaymentService(PaymentTransactionRepository transactionRepository,
                           ProgramPurchaseRepository purchaseRepository,
                           TelegramBotClient telegramBotClient,
                           PurchaseRefundService refundService,
-                          PaymentInvoiceService invoiceService,
-                          ApiRateLimiter rateLimiter) {
+                          PaymentInvoiceService invoiceService) {
         this.transactionRepository = transactionRepository;
         this.purchaseRepository = purchaseRepository;
         this.telegramBotClient = telegramBotClient;
         this.refundService = refundService;
         this.invoiceService = invoiceService;
-        this.rateLimiter = rateLimiter;
     }
 
     public InvoiceResponse createInvoice(long userId, long programId) {
-        rateLimiter.checkPurchaseUser(userId);
         PendingInvoice invoice = invoiceService.createPendingInvoice(userId, programId);
         try {
             String invoiceLink = telegramBotClient.createInvoiceLink(
@@ -59,7 +51,6 @@ public class PaymentService {
         if (optional.isEmpty()) return PreCheckoutResult.deny("This invoice is invalid or expired.");
         PaymentTransaction transaction = optional.get();
         if (transaction.getStatus() != PaymentStatus.PENDING
-                || transaction.getExpiresAt() == null || !transaction.getExpiresAt().isAfter(Instant.now())
                 || transaction.getUser().getTelegramUserId().longValue() != telegramUserId
                 || !"XTR".equals(currency)
                 || transaction.getAmountStars() != amount
@@ -86,13 +77,8 @@ public class PaymentService {
                 && chargeId.equals(transaction.getTelegramChargeId())) {
             return;
         }
-        if (transaction.getStatus() != PaymentStatus.PENDING && transaction.getStatus() != PaymentStatus.FAILED) {
+        if (transaction.getStatus() != PaymentStatus.PENDING) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment is not pending");
-        }
-        if (transaction.getStatus() == PaymentStatus.FAILED
-                || transaction.getExpiresAt() == null || !transaction.getExpiresAt().isAfter(Instant.now())) {
-            logger.warn("Processing successful Telegram payment for expired or failed invoice transaction {}",
-                    transaction.getId());
         }
         Optional<PaymentTransaction> previousCharge = transactionRepository.findByTelegramChargeId(chargeId);
         if (previousCharge.isPresent() && !previousCharge.get().getId().equals(transaction.getId())) {
@@ -117,26 +103,7 @@ public class PaymentService {
             refundService.cancel(refund);
             throw exception;
         }
-        RuntimeException failure = null;
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            try {
-                refundService.complete(refund);
-                return;
-            } catch (RuntimeException exception) {
-                failure = exception;
-                if (attempt < 3) {
-                    try {
-                        Thread.sleep(100L * attempt);
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        throw new IllegalStateException("Refund completion was interrupted", interrupted);
-                    }
-                }
-            }
-        }
-        logger.error("Telegram refund succeeded but local completion remains pending for transaction {}",
-                refund.transactionId(), failure);
-        throw failure;
+        refundService.complete(refund);
     }
 
     @Transactional(readOnly = true)

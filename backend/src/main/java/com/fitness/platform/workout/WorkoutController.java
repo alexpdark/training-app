@@ -10,7 +10,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -46,13 +45,6 @@ public class WorkoutController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
     ) {
         return workoutService.getWorkoutHistory(userId(jwt), from, to);
-    }
-
-    @GetMapping("/active")
-    public ResponseEntity<WorkoutService.WorkoutResponse> getActiveWorkout(@AuthenticationPrincipal Jwt jwt) {
-        return workoutService.getActiveWorkout(userId(jwt))
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @PostMapping
@@ -144,7 +136,7 @@ record StartWorkoutRequest(
 record CustomExerciseRequest(
         @NotBlank @Size(max = 180) String name,
         @NotBlank @Size(max = 5000) String technique,
-        @Size(max = 2048) @Pattern(regexp = "https://\\S+") String mediaUrl,
+        @Size(max = 2048) String mediaUrl,
         @NotNull @Min(1) @Max(30) Integer sets,
         @NotBlank @Size(max = 40) String reps,
         @Min(0) @Max(3600) int restSeconds,

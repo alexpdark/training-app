@@ -7,8 +7,6 @@ import com.fitness.platform.program.ProgramWorkout;
 import com.fitness.platform.program.ProgramWorkoutRepository;
 import com.fitness.platform.user.User;
 import com.fitness.platform.user.UserRepository;
-import com.fitness.platform.user.UserProfileRepository;
-import com.fitness.platform.user.UserProfile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,8 +15,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.time.ZoneId;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.DateTimeException;
 import java.util.List;
@@ -29,21 +25,15 @@ public class WorkoutService {
     private final ProgramWorkoutRepository programWorkoutRepository;
     private final ProgramPurchaseRepository purchaseRepository;
     private final UserRepository userRepository;
-    private final UserProfileRepository profileRepository;
-    private final Clock clock;
 
     public WorkoutService(WorkoutRepository workoutRepository,
                           ProgramWorkoutRepository programWorkoutRepository,
                           ProgramPurchaseRepository purchaseRepository,
-                          UserRepository userRepository,
-                          UserProfileRepository profileRepository,
-                          Clock clock) {
+                          UserRepository userRepository) {
         this.workoutRepository = workoutRepository;
         this.programWorkoutRepository = programWorkoutRepository;
         this.purchaseRepository = purchaseRepository;
         this.userRepository = userRepository;
-        this.profileRepository = profileRepository;
-        this.clock = clock;
     }
 
     @Transactional
@@ -90,8 +80,7 @@ public class WorkoutService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Workout template not found");
         }
         if (template.getProgram().getAccessType() == AccessType.PAID
-                && !purchaseRepository.existsByUser_IdAndProgram_IdAndRevokedAtIsNull(
-                        userId, template.getProgram().getId())) {
+                && !purchaseRepository.existsByUser_IdAndProgram_Id(userId, template.getProgram().getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Purchase required to access this program");
         }
         User user = userRepository.findById(userId)
@@ -110,12 +99,6 @@ public class WorkoutService {
     }
 
     @Transactional(readOnly = true)
-    public java.util.Optional<WorkoutResponse> getActiveWorkout(long userId) {
-        return workoutRepository.findFirstByUser_IdAndCompletedAtIsNullOrderByStartedAtDesc(userId)
-                .map(this::toResponse);
-    }
-
-    @Transactional(readOnly = true)
     public List<WorkoutResponse> getWorkoutHistory(long userId, LocalDate from, LocalDate to) {
         if ((from == null) != (to == null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Both from and to dates are required");
@@ -127,11 +110,10 @@ public class WorkoutService {
         if (from == null) {
             workouts = workoutRepository.findAllByUser_IdAndCompletedAtIsNotNullOrderByCompletedAtDesc(userId);
         } else {
-            ZoneId timezone = timezoneForUser(userId);
-            Instant start = from.atStartOfDay(timezone).toInstant();
+            Instant start = from.atStartOfDay().toInstant(ZoneOffset.UTC);
             Instant end;
             try {
-                end = to.plusDays(1).atStartOfDay(timezone).toInstant();
+                end = to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
             } catch (DateTimeException exception) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The to date is outside the supported range");
             }
@@ -153,14 +135,13 @@ public class WorkoutService {
 
     @Transactional(readOnly = true)
     public WorkoutSummary getSummary(long userId) {
-        ZoneId timezone = timezoneForUser(userId);
-        LocalDate today = LocalDate.now(clock.withZone(timezone));
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         LocalDate weekStart = today.with(java.time.DayOfWeek.MONDAY);
-        Instant weekFrom = weekStart.atStartOfDay(timezone).toInstant();
-        Instant weekTo = weekStart.plusWeeks(1).atStartOfDay(timezone).toInstant();
+        Instant weekFrom = weekStart.atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant weekTo = weekStart.plusWeeks(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         LocalDate monthStart = today.withDayOfMonth(1);
-        Instant monthFrom = monthStart.atStartOfDay(timezone).toInstant();
-        Instant monthTo = monthStart.plusMonths(1).atStartOfDay(timezone).toInstant();
+        Instant monthFrom = monthStart.atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant monthTo = monthStart.plusMonths(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         return new WorkoutSummary(
                 workoutRepository.countByUser_IdAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
                         userId, weekFrom, weekTo
@@ -169,11 +150,6 @@ public class WorkoutService {
                         userId, monthFrom, monthTo
                 )
         );
-    }
-
-    private ZoneId timezoneForUser(long userId) {
-        return profileRepository.findById(userId).map(UserProfile::getTimezone)
-                .map(ZoneId::of).orElse(ZoneOffset.UTC);
     }
 
     @Transactional(readOnly = true)

@@ -30,17 +30,16 @@ public class ProfileService {
 
     @Transactional
     public ProfileResponse saveProfile(long userId, ProfileRequest request) {
-        String timezone = request.timezone() == null ? "UTC" : request.timezone();
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         UserProfile profile = profileRepository.findById(userId).orElse(null);
         if (profile == null) {
             profile = new UserProfile(user, request.name().trim(), request.gender(),
                     request.age().shortValue(), request.heightCm().shortValue(),
-                    request.trainingGoal(), request.fitnessLevel(), timezone);
+                    request.trainingGoal(), request.fitnessLevel());
         } else {
             profile.update(request.name().trim(), request.gender(), request.age().shortValue(),
-                    request.heightCm().shortValue(), request.trainingGoal(), request.fitnessLevel(), timezone);
+                    request.heightCm().shortValue(), request.trainingGoal(), request.fitnessLevel());
         }
         profileRepository.save(profile);
         LocalDate today = LocalDate.now(java.time.Clock.systemUTC());

@@ -11,7 +11,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -161,7 +160,7 @@ public class AdminController {
 record AdminProgramRequest(
         @NotBlank @Size(max = 180) String title,
         @NotBlank @Size(max = 10000) String description,
-        @Size(max = 2048) @Pattern(regexp = "https://\\S+") String coverUrl,
+        @Size(max = 2048) String coverUrl,
         @NotNull com.fitness.platform.program.Difficulty difficulty,
         @NotNull @Min(1) @Max(104) Integer durationWeeks,
         @NotNull com.fitness.platform.program.AccessType accessType,
@@ -180,7 +179,7 @@ record ProgramWorkoutRequest(@NotBlank @Size(max = 180) String title) {
 record ExerciseRequest(
         @NotBlank @Size(max = 180) String name,
         @NotBlank @Size(max = 5000) String technique,
-        @Size(max = 2048) @Pattern(regexp = "https://\\S+") String mediaUrl
+        @Size(max = 2048) String mediaUrl
 ) {
 }
 

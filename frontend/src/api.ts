@@ -7,51 +7,9 @@ export type AccessType = 'FREE' | 'PAID';
 
 export interface AuthResponse {
   accessToken: string;
-  refreshToken: string;
   tokenType: string;
   expiresAt: string;
   profileComplete: boolean;
-}
-
-type AuthSession = Pick<AuthResponse, 'accessToken' | 'refreshToken' | 'expiresAt'>;
-
-const AUTH_SESSION_KEY = 'training-app-auth';
-let authSession: AuthSession | null = readAuthSession();
-let refreshInFlight: Promise<string | null> | null = null;
-let initDataProvider: (() => string) | null = null;
-const authSessionListeners = new Set<(session: AuthSession | null) => void>();
-
-function readAuthSession(): AuthSession | null {
-  try {
-    const stored = sessionStorage.getItem(AUTH_SESSION_KEY);
-    return stored ? JSON.parse(stored) as AuthSession : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveAuthSession(session: AuthSession | null): void {
-  authSession = session;
-  try {
-    if (session) sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
-    else sessionStorage.removeItem(AUTH_SESSION_KEY);
-  } catch {
-    // Keep the session in memory if browser storage is unavailable.
-  }
-  authSessionListeners.forEach((listener) => listener(session));
-}
-
-export function getAuthSession(): AuthSession | null {
-  return authSession;
-}
-
-export function onAuthSessionChange(listener: (session: AuthSession | null) => void): () => void {
-  authSessionListeners.add(listener);
-  return () => authSessionListeners.delete(listener);
-}
-
-export function setTelegramInitDataProvider(provider: () => string): void {
-  initDataProvider = provider;
 }
 
 export interface Program {
@@ -230,10 +188,9 @@ export interface Profile {
   weightKg: number | null;
   trainingGoal: TrainingGoal;
   fitnessLevel: FitnessLevel;
-  timezone: string;
 }
 
-export type ProfileInput = Omit<Profile, 'userId' | 'weightKg' | 'timezone'> & { weightKg: number };
+export type ProfileInput = Omit<Profile, 'userId' | 'weightKg'> & { weightKg: number };
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -242,15 +199,12 @@ export class ApiError extends Error {
   }
 }
 
-function authHeaders(token?: string, init?: RequestInit): Headers {
+async function request<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set('Content-Type', 'application/json');
-  const activeToken = authSession?.accessToken ?? token;
-  if (activeToken) headers.set('Authorization', `Bearer ${activeToken}`);
-  return headers;
-}
+  if (token) headers.set('Authorization', `Bearer ${token}`);
 
-async function parseResponse<T>(response: Response): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { detail?: string; message?: string } | null;
     throw new ApiError(body?.detail ?? body?.message ?? `Ошибка запроса (${response.status})`, response.status);
@@ -259,77 +213,11 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function rawAuthRequest(path: string, body: unknown): Promise<Response> {
-  return fetch(`${API_BASE}${path}`, {
+export function authenticate(initData: string): Promise<AuthResponse> {
+  return request('/auth/telegram', undefined, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ initData }),
   });
-}
-
-async function refreshOrReauthenticate(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = (async () => {
-    if (authSession?.refreshToken) {
-      try {
-        const response = await rawAuthRequest('/auth/refresh', { refreshToken: authSession.refreshToken });
-        if (response.ok) {
-          const renewed = await response.json() as AuthResponse;
-          saveAuthSession(renewed);
-          return renewed.accessToken;
-        }
-      } catch {
-        // Continue with Telegram initData when the refresh endpoint is unavailable.
-      }
-    }
-
-    saveAuthSession(null);
-    const initData = initDataProvider?.();
-    if (!initData) return null;
-    try {
-      const response = await rawAuthRequest('/auth/telegram', { initData });
-      const renewed = await parseResponse<AuthResponse>(response);
-      saveAuthSession(renewed);
-      return renewed.accessToken;
-    } catch {
-      saveAuthSession(null);
-      return null;
-    }
-  })().finally(() => {
-    refreshInFlight = null;
-  });
-  return refreshInFlight;
-}
-
-async function request<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
-  const tokenUsed = authSession?.accessToken ?? token;
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers: authHeaders(token, init) });
-  if (response.status === 401 && tokenUsed && !path.startsWith('/auth/')) {
-    const latestToken = authSession?.accessToken;
-    const renewedToken = latestToken && latestToken !== tokenUsed
-      ? latestToken
-      : await refreshOrReauthenticate();
-    if (renewedToken) {
-      const retryResponse = await fetch(`${API_BASE}${path}`, { ...init, headers: authHeaders(renewedToken, init) });
-      return parseResponse<T>(retryResponse);
-    }
-  }
-  return parseResponse<T>(response);
-}
-
-export async function authenticate(initData: string): Promise<AuthResponse> {
-  const auth = await parseResponse<AuthResponse>(await rawAuthRequest('/auth/telegram', { initData }));
-  saveAuthSession(auth);
-  return auth;
-}
-
-export async function logout(): Promise<void> {
-  if (!authSession) return;
-  try {
-    await rawAuthRequest('/auth/logout', { refreshToken: authSession.refreshToken });
-  } finally {
-    saveAuthSession(null);
-  }
 }
 
 export function getPrograms(access?: AccessType): Promise<Program[]> {
@@ -514,6 +402,5 @@ export function getProfile(token: string): Promise<Profile> {
 }
 
 export function saveProfile(token: string, profile: ProfileInput): Promise<Profile> {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  return request('/profile', token, { method: 'PUT', body: JSON.stringify({ ...profile, timezone }) });
+  return request('/profile', token, { method: 'PUT', body: JSON.stringify(profile) });
 }

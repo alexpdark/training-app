@@ -7,7 +7,7 @@ spring:
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/fitness}
     username: ${DATABASE_USERNAME:fitness}
-    password: ${DATABASE_PASSWORD}
+    password: ${DATABASE_PASSWORD:change-me-locally}
   jpa:
     open-in-view: false
     hibernate:
@@ -20,11 +20,8 @@ spring:
     enabled: true
 
 springdoc:
-  api-docs:
-    enabled: false
   swagger-ui:
     path: /swagger-ui.html
-    enabled: false
 
 app:
   cors:
@@ -32,24 +29,11 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     issuer: fitness-platform-api
-    expiration: ${JWT_EXPIRATION:PT30M}
-    refresh-expiration: ${JWT_REFRESH_EXPIRATION:P30D}
+    expiration: PT15M
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
     init-data-max-age: PT5M
-  payment:
-    invoice-ttl: ${PAYMENT_INVOICE_TTL:PT1H}
-    refund-window: ${PAYMENT_REFUND_WINDOW:PT48H}
-    refund-max-completed-workouts: ${PAYMENT_REFUND_MAX_COMPLETED_WORKOUTS:1}
-    refund-reconcile-after: ${PAYMENT_REFUND_RECONCILE_AFTER:PT10M}
-  rate-limit:
-    auth-ip-per-minute: ${RATE_LIMIT_AUTH_IP_PER_MINUTE:10}
-    auth-user-per-hour: ${RATE_LIMIT_AUTH_USER_PER_HOUR:60}
-    refresh-ip-per-minute: ${RATE_LIMIT_REFRESH_IP_PER_MINUTE:30}
-    refresh-user-per-hour: ${RATE_LIMIT_REFRESH_USER_PER_HOUR:120}
-    purchase-ip-per-hour: ${RATE_LIMIT_PURCHASE_IP_PER_HOUR:20}
-    purchase-user-per-hour: ${RATE_LIMIT_PURCHASE_USER_PER_HOUR:5}
 
 management:
   endpoints:

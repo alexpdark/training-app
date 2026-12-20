@@ -34,7 +34,7 @@ class ProfileServiceTest {
     void updatesProfileAndRecordsTodaysWeight() {
         ProfileRequest request = new ProfileRequest(
                 "Alex", Gender.MALE, 30, 180, new BigDecimal("82.50"),
-                TrainingGoal.STRENGTH, FitnessLevel.INTERMEDIATE, "Europe/Minsk"
+                TrainingGoal.STRENGTH, FitnessLevel.INTERMEDIATE
         );
         when(userRepository.findById(7L)).thenReturn(Optional.of(user));
         when(profileRepository.findById(7L)).thenReturn(Optional.of(profile));

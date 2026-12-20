@@ -41,9 +41,6 @@ public class UserProfile {
     @Column(name = "height_cm", nullable = false)
     private short heightCm;
 
-    @Column(nullable = false, length = 64)
-    private String timezone = "UTC";
-
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(name = "training_goal", nullable = false, columnDefinition = "training_goal")
@@ -64,24 +61,22 @@ public class UserProfile {
     }
 
     public UserProfile(User user, String name, Gender gender, short age, short heightCm,
-                       TrainingGoal trainingGoal, FitnessLevel fitnessLevel, String timezone) {
+                       TrainingGoal trainingGoal, FitnessLevel fitnessLevel) {
         this.user = user;
         this.name = name;
         this.gender = gender;
         this.age = age;
         this.heightCm = heightCm;
-        this.timezone = timezone;
         this.trainingGoal = trainingGoal;
         this.fitnessLevel = fitnessLevel;
     }
 
     public void update(String name, Gender gender, short age, short heightCm,
-                       TrainingGoal trainingGoal, FitnessLevel fitnessLevel, String timezone) {
+                       TrainingGoal trainingGoal, FitnessLevel fitnessLevel) {
         this.name = name;
         this.gender = gender;
         this.age = age;
         this.heightCm = heightCm;
-        this.timezone = timezone;
         this.trainingGoal = trainingGoal;
         this.fitnessLevel = fitnessLevel;
     }
@@ -103,7 +98,6 @@ public class UserProfile {
     public Gender getGender() { return gender; }
     public short getAge() { return age; }
     public short getHeightCm() { return heightCm; }
-    public String getTimezone() { return timezone; }
     public TrainingGoal getTrainingGoal() { return trainingGoal; }
     public FitnessLevel getFitnessLevel() { return fitnessLevel; }
 }
