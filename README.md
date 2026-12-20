@@ -39,7 +39,7 @@ npm run dev
 
 Dev-сервер проксирует `/api` на `http://localhost:8080`; для другого адреса задайте `VITE_API_PROXY_TARGET`. Для доступа через Cloudflare Quick Tunnel перед запуском укажите только hostname из выданной ссылки: `$env:VITE_ALLOWED_HOSTS = "example.trycloudflare.com"`. Несколько разрешённых hostname можно перечислить через запятую. Клиент использует Telegram `initData` для входа и не подменяет его тестовыми данными. Для проверки авторизации откройте приложение через Telegram; вне Telegram отобразится подсказка. В production задайте `VITE_API_BASE_URL` (по умолчанию `/api/v1`, same-origin) и укажите публичный origin фронтенда в `CORS_ALLOWED_ORIGINS`.
 
-`npm run build` проверяет типы TypeScript и создаёт production-сборку в `frontend/dist`.
+`npm run build` проверяет типы TypeScript и создаёт production-сборку в `frontend/dist`. Для проверок frontend выполните `npm test` и `npm run lint` из каталога `frontend`.
 
 ## Backend API
 
@@ -66,6 +66,7 @@ Swagger UI доступен по адресу `http://localhost:8080/swagger-ui.
 - `POST /api/v1/workouts` — начать занятие по шаблону `{ "programWorkoutId": 1 }` или создать собственную тренировку с названием и упражнениями; backend копирует назначения в запись пользователя.
 - Пример своей тренировки: `{ "title": "Верх тела", "exercises": [{ "name": "Жим гантелей", "technique": "Опускайте вес подконтрольно.", "sets": 3, "reps": "8-12", "restSeconds": 60 }] }`. Упражнения и подходы сохраняются в фактической тренировке отдельно от каталога шаблонов.
 - `GET /api/v1/workouts?from=YYYY-MM-DD&to=YYYY-MM-DD` и `GET /api/v1/workouts/{id}` — история завершённых тренировок (границы периода задаются вместе) и подробности занятия.
+- `GET /api/v1/workouts/active` — последняя незавершённая тренировка; Mini App предлагает её продолжить после перезагрузки.
 - `PATCH /api/v1/workouts/{id}/exercises/{exerciseId}`, `POST /api/v1/workouts/{id}/exercises/{exerciseId}/sets`, `PATCH /api/v1/workouts/{id}/sets/{setId}`, `POST /api/v1/workouts/{id}/complete`, `POST /api/v1/workouts/{id}/notes` — пропуск упражнения, запись подхода, завершение занятия и заметки. Все операции ограничены владельцем записи.
 - `GET /api/v1/stats/summary`, `/stats/records`, `/stats/weight` — число занятий за неделю/месяц, личные рекорды и динамика веса.
 - `POST /api/v1/programs/{id}/purchase` — создать Telegram Stars invoice в валюте `XTR`. После открытия ссылки Mini App показывает результат оплаты только как UX-событие; полный доступ выдаётся исключительно после обработки Telegram `successful_payment`.
@@ -73,7 +74,7 @@ Swagger UI доступен по адресу `http://localhost:8080/swagger-ui.
 - `POST /api/v1/purchases/{programId}/refund` — запросить возврат Stars для собственной покупки; сервис отзывает доступ только после подтверждения Bot API.
 - `/api/v1/admin/**` — управление пользователями, программами, занятиями, справочником упражнений и назначениями. Доступ ограничен ролью `ADMIN` на backend.
 
-Flyway автоматически создаёт схему и демонстрационные программы при запуске API. Миграции V3–V11 добавляют снимки тренировок, отзыв доступа, архивирование, защиту счетов, refresh tokens, TTL счетов и timezone профиля. Access JWT живёт 30 минут, refresh token — 30 дней; счёт действует час. Возврат доступен 48 часов и максимум после одной завершённой тренировки (оба значения настраиваются). Условия rate limiting задаются переменными `RATE_LIMIT_*`. Backend-тесты: `mvn -f backend/pom.xml test`; frontend build: `npm --prefix frontend run build`.
+Flyway автоматически создаёт схему и демонстрационные программы при запуске API. Миграции V3–V11 добавляют снимки тренировок, отзыв доступа, архивирование, защиту счетов, refresh tokens, TTL счетов и timezone профиля. Access JWT живёт 30 минут, refresh token — 30 дней; счёт действует час. Возврат доступен 48 часов и максимум после одной завершённой тренировки (оба значения настраиваются). Условия rate limiting задаются переменными `RATE_LIMIT_*`. Backend-тесты: `mvn -f backend/pom.xml test` (интеграционный тест требует Docker/Testcontainers); frontend: `npm run lint`, `npm test`, `npm run build` из `frontend`. GitHub Actions выполняет backend `verify` и все frontend-проверки.
 
 ## Статус разработки
 
