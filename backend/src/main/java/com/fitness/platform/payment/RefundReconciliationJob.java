@@ -13,15 +13,15 @@ import java.time.Instant;
 public class RefundReconciliationJob {
     private static final Logger logger = LoggerFactory.getLogger(RefundReconciliationJob.class);
     private final PaymentTransactionRepository transactionRepository;
-    private final PurchaseRefundService refundService;
+    private final PaymentService paymentService;
     private final Duration reconciliationAge;
 
     public RefundReconciliationJob(PaymentTransactionRepository transactionRepository,
-                                  PurchaseRefundService refundService,
+                                  PaymentService paymentService,
                                   @org.springframework.beans.factory.annotation.Value(
                                           "${app.payment.refund-reconcile-after:PT10M}") Duration reconciliationAge) {
         this.transactionRepository = transactionRepository;
-        this.refundService = refundService;
+        this.paymentService = paymentService;
         this.reconciliationAge = reconciliationAge;
     }
 
@@ -32,17 +32,11 @@ public class RefundReconciliationJob {
         );
         for (Long transactionId : transactionIds) {
             try {
-                refundService.completeByTransactionId(transactionId);
+                paymentService.reconcileRefund(transactionId);
                 logger.info("Reconciled pending refund for transaction {}", transactionId);
             } catch (RuntimeException completionFailure) {
-                try {
-                    refundService.cancelByTransactionId(transactionId);
-                    logger.error("Could not complete refund; restored payment state for transaction {}",
-                            transactionId, completionFailure);
-                } catch (RuntimeException rollbackFailure) {
-                    logger.error("Could not reconcile or roll back refund transaction {}", transactionId,
-                            rollbackFailure);
-                }
+                logger.error("Could not complete confirmed refund for transaction {}; it will be retried",
+                        transactionId, completionFailure);
             }
         }
     }

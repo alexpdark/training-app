@@ -1,6 +1,7 @@
 package com.fitness.platform.workout;
 
 import com.fitness.platform.program.ProgramWorkout;
+import com.fitness.platform.program.WorkoutProgram;
 import com.fitness.platform.user.User;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -40,6 +41,10 @@ public class Workout {
     @JoinColumn(name = "program_workout_id")
     private ProgramWorkout programWorkout;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "program_id")
+    private WorkoutProgram program;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(nullable = false, columnDefinition = "workout_source")
@@ -74,6 +79,7 @@ public class Workout {
     public Workout(User user, ProgramWorkout programWorkout) {
         this.user = user;
         this.programWorkout = programWorkout;
+        this.program = programWorkout.getProgram();
         this.source = WorkoutSource.PROGRAM;
         this.titleSnapshot = programWorkout.getTitle();
         this.startedAt = Instant.now();
@@ -111,6 +117,7 @@ public class Workout {
 
     public Long getId() { return id; }
     public ProgramWorkout getProgramWorkout() { return programWorkout; }
+    public WorkoutProgram getProgram() { return program; }
     public String getTitleSnapshot() { return titleSnapshot; }
     public WorkoutSource getSource() { return source; }
     public Instant getStartedAt() { return startedAt; }

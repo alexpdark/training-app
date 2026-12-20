@@ -107,7 +107,7 @@ public class AdminService {
     @Transactional
     public ProgramWorkoutAdminDetails createProgramWorkout(long programId, ProgramWorkoutRequest request) {
         WorkoutProgram program = findProgram(programId);
-        short sequence = (short) (workoutRepository.findAllByProgram_IdOrderBySequenceNo(programId).size() + 1);
+        short sequence = nextSequence(workoutRepository.findMaxSequenceNoByProgramId(programId));
         ProgramWorkout workout = workoutRepository.save(new ProgramWorkout(program, request.title().trim(), sequence));
         return new ProgramWorkoutAdminDetails(workout.getId(), workout.getTitle(), workout.getSequenceNo(), List.of());
     }
@@ -145,8 +145,7 @@ public class AdminService {
         if (!exercise.isActive()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Archived exercises cannot be assigned");
         }
-        short sequence = (short) (programExerciseRepository
-                .findAllByProgramWorkout_IdOrderBySequenceNo(workoutId).size() + 1);
+        short sequence = nextSequence(programExerciseRepository.findMaxSequenceNoByProgramWorkoutId(workoutId));
         ProgramExercise assignment = programExerciseRepository.save(new ProgramExercise(
                 workout, exercise, sequence, request.sets().shortValue(), request.reps().trim(),
                 request.restSeconds(), request.recommendedWeightKg()
@@ -185,6 +184,14 @@ public class AdminService {
     private Exercise findExercise(long id) {
         return exerciseRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Exercise not found"));
+    }
+
+    private short nextSequence(Short currentMaximum) {
+        int next = (currentMaximum == null ? 0 : currentMaximum) + 1;
+        if (next > Short.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The sequence limit has been reached");
+        }
+        return (short) next;
     }
 
     private void validatePrice(AccessType accessType, int priceStars) {

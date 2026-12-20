@@ -58,14 +58,25 @@ public class PaymentTransaction {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    @Column(name = "refund_confirmed_at")
+    private Instant refundConfirmedAt;
+
     protected PaymentTransaction() {
     }
 
     public PaymentTransaction(User user, WorkoutProgram program, String invoicePayload) {
+        this(user, program, invoicePayload, null);
+    }
+
+    public PaymentTransaction(User user, WorkoutProgram program, String invoicePayload, Instant expiresAt) {
         this.user = user;
         this.program = program;
         this.invoicePayload = invoicePayload;
         this.amountStars = program.getPriceStars();
+        this.expiresAt = expiresAt;
     }
 
     public void succeed(String chargeId) {
@@ -81,8 +92,18 @@ public class PaymentTransaction {
         this.status = PaymentStatus.REFUNDED;
     }
 
+    public boolean isExpiredAt(Instant instant) {
+        return expiresAt == null || !expiresAt.isAfter(instant);
+    }
+
     public void beginRefund() {
         this.status = PaymentStatus.REFUND_PENDING;
+    }
+
+    public void markRefundConfirmed(Instant confirmedAt) {
+        if (this.status == PaymentStatus.REFUND_PENDING && this.refundConfirmedAt == null) {
+            this.refundConfirmedAt = confirmedAt;
+        }
     }
 
     public void cancelRefund() {
@@ -109,4 +130,6 @@ public class PaymentTransaction {
     public int getAmountStars() { return amountStars; }
     public String getCurrency() { return currency; }
     public PaymentStatus getStatus() { return status; }
+    public Instant getExpiresAt() { return expiresAt; }
+    public Instant getRefundConfirmedAt() { return refundConfirmedAt; }
 }

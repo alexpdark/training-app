@@ -45,7 +45,13 @@ public class TelegramBotClient {
     }
 
     public void refundStarPayment(long telegramUserId, String chargeId) {
-        call("refundStarPayment", Map.of("user_id", telegramUserId, "telegram_payment_charge_id", chargeId));
+        JsonNode result = call("refundStarPayment", Map.of(
+                "user_id", telegramUserId,
+                "telegram_payment_charge_id", chargeId
+        ));
+        if (!result.asBoolean(false)) {
+            throw new TelegramBotApiException("Telegram Bot API did not confirm the Stars refund");
+        }
     }
 
     public void sendMessage(long telegramUserId, String text) {

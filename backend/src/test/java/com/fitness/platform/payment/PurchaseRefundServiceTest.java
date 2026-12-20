@@ -92,6 +92,7 @@ class PurchaseRefundServiceTest {
         when(transaction.getStatus()).thenReturn(PaymentStatus.REFUND_PENDING);
         when(purchaseRepository.findByPaymentTransaction_Id(12L)).thenReturn(Optional.of(purchase));
         when(purchase.getRevokedAt()).thenReturn(null);
+        when(transaction.getRefundConfirmedAt()).thenReturn(Instant.now());
         PurchaseRefundService.RefundRequest request = new PurchaseRefundService.RefundRequest(
                 3L, 9L, 33L, "charge-9", 12L
         );

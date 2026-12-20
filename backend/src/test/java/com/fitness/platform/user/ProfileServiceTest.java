@@ -47,6 +47,7 @@ class ProfileServiceTest {
         when(profile.getHeightCm()).thenReturn((short) 180);
         when(profile.getTrainingGoal()).thenReturn(TrainingGoal.STRENGTH);
         when(profile.getFitnessLevel()).thenReturn(FitnessLevel.INTERMEDIATE);
+        when(profile.getTimezone()).thenReturn("Europe/Minsk");
 
         ProfileResponse response = profileService.saveProfile(7L, request);
 
@@ -54,7 +55,7 @@ class ProfileServiceTest {
         assertEquals(new BigDecimal("82.50"), response.weightKg());
         assertEquals(TrainingGoal.STRENGTH, response.trainingGoal());
         verify(profile).update("Alex", Gender.MALE, (short) 30, (short) 180,
-                TrainingGoal.STRENGTH, FitnessLevel.INTERMEDIATE);
+                TrainingGoal.STRENGTH, FitnessLevel.INTERMEDIATE, "Europe/Minsk");
         verify(profileRepository).save(profile);
         verify(weightRepository).save(any(BodyWeightEntry.class));
     }

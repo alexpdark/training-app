@@ -2,6 +2,7 @@ package com.fitness.platform.workout;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
@@ -9,6 +10,8 @@ import java.util.Optional;
 
 public interface WorkoutRepository extends JpaRepository<Workout, Long> {
     Optional<Workout> findByIdAndUser_Id(long workoutId, long userId);
+    Optional<Workout> findFirstByUser_IdAndCompletedAtIsNullOrderByStartedAtDesc(long userId);
+    boolean existsByUser_IdAndCompletedAtIsNull(long userId);
 
     List<Workout> findAllByUser_IdAndCompletedAtIsNotNullOrderByCompletedAtDesc(long userId);
 
@@ -17,6 +20,13 @@ public interface WorkoutRepository extends JpaRepository<Workout, Long> {
     );
 
     long countByUser_IdAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(long userId, Instant from, Instant to);
+
+    @Query(value = """
+            select count(*)
+            from workouts w
+            where w.user_id = :userId and w.program_id = :programId and w.completed_at is not null
+            """, nativeQuery = true)
+    long countCompletedByUserAndProgram(@Param("userId") long userId, @Param("programId") long programId);
 
     @Query(value = """
             select we.name_snapshot as "exerciseName",

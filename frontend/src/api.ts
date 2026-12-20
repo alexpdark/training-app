@@ -1,4 +1,11 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '');
+import {
+  ApiError,
+  authenticate as authenticateWithSession,
+  request as sessionRequest,
+  setTelegramInitDataProvider,
+} from './api/client';
+
+export { ApiError, setTelegramInitDataProvider };
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER' | 'PREFER_NOT_TO_SAY';
 export type TrainingGoal = 'MUSCLE_GAIN' | 'WEIGHT_LOSS' | 'STRENGTH' | 'GENERAL_FITNESS';
@@ -7,6 +14,7 @@ export type AccessType = 'FREE' | 'PAID';
 
 export interface AuthResponse {
   accessToken: string;
+  refreshToken: string;
   tokenType: string;
   expiresAt: string;
   profileComplete: boolean;
@@ -188,36 +196,17 @@ export interface Profile {
   weightKg: number | null;
   trainingGoal: TrainingGoal;
   fitnessLevel: FitnessLevel;
+  timezone: string;
 }
 
-export type ProfileInput = Omit<Profile, 'userId' | 'weightKg'> & { weightKg: number };
+export type ProfileInput = Omit<Profile, 'userId' | 'weightKg' | 'timezone'> & { weightKg: number };
 
-export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
-
-async function request<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (init?.body) headers.set('Content-Type', 'application/json');
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { detail?: string; message?: string } | null;
-    throw new ApiError(body?.detail ?? body?.message ?? `Ошибка запроса (${response.status})`, response.status);
-  }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+function request<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
+  return sessionRequest(path, token, init);
 }
 
 export function authenticate(initData: string): Promise<AuthResponse> {
-  return request('/auth/telegram', undefined, {
-    method: 'POST',
-    body: JSON.stringify({ initData }),
-  });
+  return authenticateWithSession(initData);
 }
 
 export function getPrograms(access?: AccessType): Promise<Program[]> {
@@ -327,6 +316,10 @@ export function startWorkout(token: string, programWorkoutId: number): Promise<W
   });
 }
 
+export async function getActiveWorkout(token: string): Promise<Workout | null> {
+  return (await request<Workout | null>('/workouts/active', token)) ?? null;
+}
+
 export function startCustomWorkout(token: string, title: string, exercises: CustomExerciseInput[]): Promise<Workout> {
   return request('/workouts', token, {
     method: 'POST',
@@ -402,5 +395,6 @@ export function getProfile(token: string): Promise<Profile> {
 }
 
 export function saveProfile(token: string, profile: ProfileInput): Promise<Profile> {
-  return request('/profile', token, { method: 'PUT', body: JSON.stringify(profile) });
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return request('/profile', token, { method: 'PUT', body: JSON.stringify({ ...profile, timezone }) });
 }

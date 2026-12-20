@@ -50,7 +50,7 @@ class AdminServiceTest {
 
     @Test
     void createsProgramWorkoutAfterHighestSequenceDespiteDeletedGap() {
-        when(workoutRepository.findMaxSequenceNoByProgramId(9L)).thenReturn(4);
+        when(workoutRepository.findMaxSequenceNoByProgramId(9L)).thenReturn((short) 4);
         ProgramWorkout savedWorkout = org.mockito.Mockito.mock(ProgramWorkout.class);
         when(savedWorkout.getId()).thenReturn(31L);
         when(savedWorkout.getTitle()).thenReturn("New workout");
@@ -74,7 +74,7 @@ class AdminServiceTest {
         when(workoutRepository.findById(22L)).thenReturn(Optional.of(workout));
         when(exerciseRepository.findById(15L)).thenReturn(Optional.of(exercise));
         when(exercise.isActive()).thenReturn(true);
-        when(programExerciseRepository.findMaxSequenceNoByProgramWorkoutId(22L)).thenReturn(3);
+        when(programExerciseRepository.findMaxSequenceNoByProgramWorkoutId(22L)).thenReturn((short) 3);
         when(programExerciseRepository.save(any(ProgramExercise.class))).thenReturn(savedAssignment);
         when(savedAssignment.getExercise()).thenReturn(exercise);
         when(savedAssignment.getId()).thenReturn(18L);

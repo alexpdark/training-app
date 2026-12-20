@@ -32,7 +32,7 @@ class DatabaseMigrationIntegrationTest {
                 .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                 .locations("classpath:db/migration")
                 .load();
-        assertEquals(11, flyway.migrate().migrationsExecuted);
+        assertEquals(13, flyway.migrate().migrationsExecuted);
 
         try (Connection connection = DriverManager.getConnection(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
@@ -40,6 +40,8 @@ class DatabaseMigrationIntegrationTest {
             assertTrue(hasColumn(connection, "refresh_tokens", "token_hash"));
             assertTrue(hasColumn(connection, "payment_transactions", "expires_at"));
             assertTrue(hasColumn(connection, "user_profiles", "timezone"));
+            assertTrue(hasColumn(connection, "payment_transactions", "refund_confirmed_at"));
+            assertTrue(hasColumn(connection, "workouts", "program_id"));
 
             long userId = insertAndGetId(statement, """
                     insert into users (telegram_user_id) values (123456789) returning id
@@ -54,16 +56,31 @@ class DatabaseMigrationIntegrationTest {
                     values (%d, 'Test workout', 1) returning id
                     """.formatted(programId));
             long workoutId = insertAndGetId(statement, """
-                    insert into workouts (user_id, program_workout_id, source)
-                    values (%d, %d, 'PROGRAM') returning id
-                    """.formatted(userId, programWorkoutId));
+                    insert into workouts (user_id, program_id, program_workout_id, source, completed_at)
+                    values (%d, %d, %d, 'PROGRAM', CURRENT_TIMESTAMP) returning id
+                    """.formatted(userId, programId, programWorkoutId));
 
             statement.executeUpdate("delete from program_workouts where id = " + programWorkoutId);
 
             try (ResultSet result = statement.executeQuery(
-                    "select program_workout_id from workouts where id = " + workoutId)) {
+                    "select program_workout_id, program_id from workouts where id = " + workoutId)) {
                 assertTrue(result.next());
                 assertNull(result.getObject("program_workout_id"));
+                assertEquals(programId, result.getLong("program_id"));
+            }
+            try (ResultSet result = statement.executeQuery("""
+                    select count(*) from workouts where user_id = %d and program_id = %d and completed_at is not null
+                    """.formatted(userId, programId))) {
+                assertTrue(result.next());
+                assertEquals(1, result.getLong(1));
+            }
+
+            statement.executeUpdate("delete from payment_transactions where program_id = " + programId);
+            statement.executeUpdate("delete from workout_programs where id = " + programId);
+            try (ResultSet result = statement.executeQuery(
+                    "select program_id from workouts where id = " + workoutId)) {
+                assertTrue(result.next());
+                assertNull(result.getObject("program_id"));
             }
         }
     }

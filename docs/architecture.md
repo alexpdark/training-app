@@ -11,9 +11,9 @@ flowchart LR
     MIG[Flyway migrations] --> DB
 ```
 
-Клиент отправляет исходную строку Telegram `initData` backend-сервису при входе. Сервер проверяет подпись по правилам Telegram, допустимый возраст данных и только после этого связывает запрос с Telegram ID. Сервер выдаёт короткоживущий JWT для последующих REST-запросов. Telegram ID из произвольного поля запроса не является основанием для аутентификации.
+Клиент отправляет исходную строку Telegram `initData` backend-сервису при входе. Сервер проверяет подпись по правилам Telegram, допустимый возраст данных и только после этого связывает запрос с Telegram ID. Сервер выдаёт access JWT (по умолчанию 30 минут) и refresh token (по умолчанию 30 дней); в PostgreSQL сохраняется только SHA-256-хэш refresh token. Refresh-ротация отзывает предыдущий token, а повторно использованный token отзывает активные токены пользователя. Telegram ID из произвольного поля запроса не является основанием для аутентификации.
 
-Backend — модульный монолит с PostgreSQL. Модули auth, user, program, workout, diary, payment и admin разделены по доменам, но используют общий процесс и транзакционную базу. Клиент и API разворачиваются отдельно. Flyway управляет версиями схемы. Питание, активность и восстановление можно добавлять как новые доменные модули без изменения модели истории тренировок.
+Backend — модульный монолит с PostgreSQL. Домены auth, user, program, workout, payment, admin и common разделены по пакетам, но используют общий процесс и транзакционную базу; дневник/статистика пока реализованы в user/workout, а nutrition, recovery, analytics и notification как отдельные backend-модули отсутствуют. Клиент и API разворачиваются отдельно. Flyway управляет версиями схемы.
 
 Платная программа доступна только после проверки сервером наличия покупки. Telegram Stars invoice создаётся backend через Bot API. Доступ выдаётся по обработанному Telegram webhook `successful_payment`, а не по сообщению клиента. Webhook проверяется секретным заголовком; обработка платежей идемпотентна по Telegram charge ID и invoice payload.
 
@@ -28,17 +28,17 @@ fitness-platform/
 │       │   ├── user/       # учётная запись, профиль, измерения
 │       │   ├── program/    # каталог, шаблоны занятий и упражнений
 │       │   ├── workout/    # фактические занятия, упражнения и подходы
-│       │   ├── diary/      # история, заметки и статистика
 │       │   ├── payment/    # Telegram Stars и покупки
 │       │   ├── admin/      # управление пользователями и каталогом
 │       │   └── common/     # DTO, ошибки, конфигурация
 │       └── resources/db/migration/
 ├── frontend/
 │   └── src/
-│       ├── app/            # маршрутизация и оболочка Mini App
-│       ├── features/       # auth, programs, workout, diary, profile
+│       ├── App.tsx         # существующая оболочка и экраны (декомпозиция в работе)
+│       ├── api.ts + api/   # legacy API facade и новый модульный API client
+│       ├── features/       # auth, programs, workout, diary, profile, admin
 │       ├── components/     # переиспользуемые компоненты
-│       └── api/            # HTTP-клиент и типы API
+│       └── main.tsx        # HashRouter и entry point
 ├── infra/
 │   ├── docker-compose.yml
 │   └── nginx/              # reverse proxy при необходимости
@@ -55,6 +55,7 @@ erDiagram
     USERS ||--o{ PROGRAM_PURCHASES : owns
     USERS ||--o{ WORKOUTS : performs
     USERS ||--o{ PAYMENT_TRANSACTIONS : pays
+    USERS ||--o{ REFRESH_TOKENS : authenticates
     WORKOUT_PROGRAMS ||--o{ PROGRAM_WORKOUTS : contains
     PROGRAM_WORKOUTS ||--o{ PROGRAM_EXERCISES : includes
     EXERCISES ||--o{ PROGRAM_EXERCISES : referenced_by
@@ -80,6 +81,7 @@ erDiagram
         smallint height_cm
         enum training_goal
         enum fitness_level
+        varchar timezone
         timestamptz created_at
         timestamptz updated_at
     }
@@ -143,8 +145,19 @@ erDiagram
         varchar telegram_charge_id UK
         integer amount_stars
         enum status
+        timestamptz expires_at
+        timestamptz refund_confirmed_at
         timestamptz created_at
         timestamptz updated_at
+    }
+    REFRESH_TOKENS {
+        bigint id PK
+        bigint user_id FK
+        char token_hash UK
+        timestamptz expires_at
+        timestamptz revoked_at
+        bigint replaced_by FK
+        timestamptz created_at
     }
     WORKOUTS {
         bigint id PK
@@ -192,7 +205,9 @@ erDiagram
 - `User` хранит уникальный Telegram ID и роль `USER`/`ADMIN`; `UserProfile` — анкету и тренировочные предпочтения.
 - `WorkoutProgram` — опубликованный каталог, тип доступа `FREE`/`PAID`, цену в Stars и метаданные. `ProgramWorkout` и `ProgramExercise` определяют шаблон занятий и предписания для упражнений.
 - `Exercise` — справочник. Привязка к шаблону задаётся отдельно через `ProgramExercise`.
-- `ProgramPurchase` даёт право доступа и создаётся только после подтверждения платежа. `PaymentTransaction` хранит сумму, валюту `XTR`, payload и уникальный Telegram charge ID.
+- `ProgramPurchase` даёт право доступа только пока `revoked_at` не установлен и создаётся после подтверждения платежа. `PaymentTransaction` хранит сумму, валюту `XTR`, payload, уникальный Telegram charge ID, срок invoice и момент подтверждения возврата.
+- `RefreshToken` хранит только SHA-256-хэш случайного токена; сроки действия, отзыв и связь с заменившей записью позволяют отзывать повторно использованную цепочку.
+- Профиль хранит IANA `timezone` (по умолчанию `UTC`); фильтры истории и границы статистики вычисляются в часовом поясе пользователя.
 - `Workout`, `WorkoutExercise` и `WorkoutSet` — фактические результаты; они не изменяют шаблоны. Снимки названия и техники в записи занятия сохраняют контекст истории при редактировании справочника.
 - `BodyWeightEntry` хранит историю массы тела; `UserNote` привязывает заметки к занятию.
 - Для частых выборок индексируются Telegram ID, `(user_id, started_at)`, `(program_id, published)` и `(user_id, program_id)`. Уникальные ограничения защищают charge ID, invoice payload и не допускают более одной активной покупки программы; после подтверждённого возврата её можно купить снова.
@@ -204,12 +219,12 @@ erDiagram
 
 | Метод и путь | Назначение | Доступ |
 |---|---|---|
-| `POST /auth/telegram` | Тело `{ "initData": "..." }`; проверить подпись и срок действия, создать/найти пользователя и выдать JWT | Публичный, подпись Telegram обязательна |
-| `POST /auth/refresh` | Обновить токен | Refresh token |
-| `POST /auth/logout` | Завершить сессию/отозвать refresh token | Авторизованный |
+| `POST /auth/telegram` | Тело `{ "initData": "..." }`; проверить подпись и срок действия, создать/найти пользователя, выдать access и refresh tokens | Публичный, подпись Telegram обязательна |
+| `POST /auth/refresh` | Тело `{ "refreshToken": "..." }`; ротировать refresh token и выдать access JWT с текущей ролью пользователя из БД | Публичный, действующий refresh token |
+| `POST /auth/logout` | Тело `{ "refreshToken": "..." }`; отозвать переданный refresh token | Публичный, отзывается только совпавший token |
 | `GET /me` | Текущая учётная запись и состояние анкеты | Авторизованный |
 | `GET /profile` | Получить профиль | Авторизованный |
-| `PUT /profile` | Создать/обновить анкету (`name`, `gender`, `age`, `heightCm`, `weightKg`, `trainingGoal`, `fitnessLevel`); вес записывается в историю | Авторизованный |
+| `PUT /profile` | Создать/обновить анкету (`name`, `gender`, `age`, `heightCm`, `weightKg`, `trainingGoal`, `fitnessLevel`, IANA `timezone`); вес записывается в историю | Авторизованный |
 | `GET /profile/weight` | История массы тела | Авторизованный |
 | `POST /profile/weight` | Добавить измерение | Авторизованный |
 | `GET /programs?access=FREE\|PAID` | Каталог программ, включая число занятий | Публичный |
@@ -219,7 +234,8 @@ erDiagram
 | `GET /me/purchases` | Купленные программы | Авторизованный |
 | `POST /purchases/{programId}/refund` | Запросить возврат Stars и отозвать доступ после подтверждения Bot API | Владелец покупки |
 | `POST /workouts` | Начать занятие по шаблону или собственное (название и список упражнений) | Авторизованный |
-| `GET /workouts?from=&to=` | История завершённых занятий; фильтр принимает обе даты или ни одной | Авторизованный |
+| `GET /workouts/active` | Получить текущую незавершённую тренировку или `204 No Content` | Авторизованный |
+| `GET /workouts?from=&to=` | История завершённых занятий; обе даты должны быть заданы вместе, границы трактуются в timezone профиля | Авторизованный |
 | `GET /workouts/{id}` | Получить текущее/завершённое занятие с подходами и заметками | Владелец |
 | `POST /workouts/{id}/exercises` | Добавить упражнение к собственной тренировке | Владелец |
 | `PATCH /workouts/{id}/exercises/{exerciseId}` | Пропустить/изменить упражнение | Владелец |
@@ -227,7 +243,6 @@ erDiagram
 | `PATCH /workouts/{id}/sets/{setId}` | Изменить результат подхода | Владелец |
 | `POST /workouts/{id}/complete` | Завершить занятие | Владелец |
 | `POST /workouts/{id}/notes` | Добавить заметку | Владелец |
-| `GET /workouts?from=&to=` | История занятий | Авторизованный |
 | `GET /stats/summary` | Статистика недели и месяца | Авторизованный |
 | `GET /stats/records` | Личные рекорды по упражнениям | Авторизованный |
 | `GET /stats/weight` | Динамика массы тела | Авторизованный |
@@ -239,15 +254,15 @@ erDiagram
 | `GET/POST /admin/exercises`, `PUT/DELETE /admin/exercises/{id}` | Просмотр, создание, редактирование и архивирование упражнений | `ADMIN` |
 | `POST /admin/program-workouts/{id}/exercises`, `PUT/DELETE /admin/program-exercises/{id}` | Управление назначениями, подходами и повторениями | `ADMIN` |
 
-Удаление программы из admin API означает снятие с публикации/архивацию. Упражнения также архивируются, чтобы сохранить ссылки фактической истории. Перед обработкой платежа сервер проверяет payload, пользователя, валюту и ожидаемую сумму; webhook проверяется через `X-Telegram-Bot-Api-Secret-Token`. Успешная оплата привязывается к Telegram charge ID и обрабатывается идемпотентно. Индекс не допускает создания нескольких открытых invoice для одной пары пользователь/программа. Возврат сначала помечает транзакцию как `REFUND_PENDING`; доступ отзывается после успешного ответа Telegram Bot API, при ошибке состояние восстанавливается.
+Удаление программы из admin API означает снятие с публикации/архивацию. Упражнения также архивируются, чтобы сохранить ссылки фактической истории. Перед обработкой платежа сервер проверяет payload, пользователя, валюту и ожидаемую сумму; webhook проверяется через `X-Telegram-Bot-Api-Secret-Token`. Успешная оплата привязывается к Telegram charge ID и обрабатывается идемпотентно; подтверждённый Telegram платёж по истёкшему invoice всё равно обрабатывается. Срок invoice по умолчанию один час, истёкшие PENDING периодически становятся FAILED, повторно используется существующий payload действующего invoice. Возврат по умолчанию разрешён в течение 48 часов и при не более чем одной завершённой тренировке программы. После внешнего подтверждения возврата запись помечается подтверждённой, затем транзакция завершается и доступ отзывается; при неопределённом результате операция остаётся `REFUND_PENDING` для безопасного повтора.
 
-Реализованы вход Telegram/JWT, профиль и история массы тела, каталог, серверная проверка доступа, выполнение и история тренировок, заметки и статистика, Telegram Stars, обработка возвратов и административный API. Миграции V3–V9 сохраняют снимки шаблонов в тренировках, поддерживают отзыв покупок и архивирование, предотвращают дублирующие открытые платежи, разрешают повторную покупку после возврата и приводят тип валюты платежа в БД к JPA-модели. Питание, активность и восстановление остаются отдельными будущими доменными модулями.
+Реализованы Telegram login/JWT с refresh lifecycle, профиль с timezone и историей веса, каталог, серверная проверка доступа, тренировки с восстановлением активной сессии, история/заметки и базовая статистика, Telegram Stars, возвраты с retry/reconciliation и часть admin API. Миграции V1–V9 — исходная схема и изменения, V10 — refresh tokens и expiry счетов, V11 — timezone пользователя, V12 — фиксация подтверждённого Telegram возврата, V13 — сохранение `program_id` в истории тренировок. V1–V13 не редактировать; следующие изменения схемы оформлять миграциями V14+. Экран dashboard использует реальные счётчики/историю/вес, но активная программа, календарь и аналитика объёма пока отсутствуют. Nutrition, recovery, полноценная библиотека и полная admin-коммерция не реализованы.
 
 ## План реализации
 
-1. Этап 1 — архитектура, модель данных, API-контракт, проектная структура и Docker Compose.
-2. Этап 2 — Spring Boot, PostgreSQL/Flyway, доменная модель и репозитории, Telegram initData/JWT, REST API.
-3. Этап 3 — React, Telegram SDK, маршрутизация и мобильная навигация.
-4. Этапы 4–5 — выполнение занятий, дневник, заметки и прогресс.
-5. Этап 6 — Stars, идемпотентные webhook-и, административные функции.
-6. Этап 7 — тесты, безопасность, Docker deployment и production-настройки.
+1. Этап A — аудит исходного проекта: `docs/PROJECT_AUDIT.md`.
+2. Этап B — критические исправления auth/payment/workout, защита данных и тесты; в работе.
+3. Этап C — модульный UI, Dashboard, маршрутизация и режим тренировки; частично реализован.
+4. Этапы D–E — календарь/фильтры/аналитика и полноценная библиотека упражнений.
+5. Этапы F–G — питание, восстановление и rule-based рекомендации.
+6. Этапы H–I — полная admin-коммерция, интеграционные/security tests и эксплуатация; прогресс фиксируется в `docs/IMPLEMENTATION_PROGRESS.md`.

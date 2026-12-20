@@ -56,6 +56,12 @@ public class WorkoutController {
                 .body(workoutService.startWorkout(userId(jwt), request));
     }
 
+    @GetMapping("/active")
+    public ResponseEntity<WorkoutService.WorkoutResponse> getActiveWorkout(@AuthenticationPrincipal Jwt jwt) {
+        WorkoutService.WorkoutResponse workout = workoutService.getActiveWorkout(userId(jwt));
+        return workout == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(workout);
+    }
+
     @GetMapping("/{workoutId}")
     public WorkoutService.WorkoutResponse getWorkout(
             @AuthenticationPrincipal Jwt jwt,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import WebApp from '@twa-dev/sdk';
 import {
   ApiError,
@@ -19,6 +20,7 @@ import {
   getAdminPrograms,
   getAdminUsers,
   getCurrentUser,
+  getActiveWorkout,
   getPersonalRecords,
   getProgramWorkouts,
   getPrograms,
@@ -32,6 +34,7 @@ import {
   saveAdminProgram,
   startCustomWorkout,
   startWorkout,
+  setTelegramInitDataProvider,
   updateWorkoutExercise,
   updateWorkoutSet,
   type AccessType,
@@ -53,10 +56,19 @@ import {
   type WorkoutExercise,
   type WorkoutSummary,
 } from './api';
+import ResumeWorkoutPrompt from './features/workout/ResumeWorkoutPrompt';
 
 type Tab = 'home' | 'programs' | 'diary' | 'profile';
 type AppTab = Tab | 'admin';
 type AuthState = 'loading' | 'ready' | 'failed';
+
+function tabFromPath(path: string): AppTab {
+  if (path.startsWith('/programs')) return 'programs';
+  if (path.startsWith('/diary')) return 'diary';
+  if (path.startsWith('/profile')) return 'profile';
+  if (path.startsWith('/admin')) return 'admin';
+  return 'home';
+}
 
 const tabLabels: Record<AppTab, string> = {
   home: 'Главная',
@@ -90,15 +102,25 @@ const initialProfile: ProfileInput = {
 };
 
 function App() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [authState, setAuthState] = useState<AuthState>('loading');
   const [token, setToken] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
-  const [tab, setTab] = useState<AppTab>('home');
+  const [tab, setTab] = useState<AppTab>(() => tabFromPath(location.pathname));
   const [selectedProgram, setSelectedProgram] = useState<Program | null>(null);
   const [programWorkouts, setProgramWorkouts] = useState<ProgramWorkout[] | null>(null);
+  const [programWorkoutsLoading, setProgramWorkoutsLoading] = useState(false);
   const [activeWorkout, setActiveWorkout] = useState<Workout | null>(null);
+  const [resumableWorkout, setResumableWorkout] = useState<Workout | null>(null);
+  const [showResumePrompt, setShowResumePrompt] = useState(false);
+  const [dashboardSummary, setDashboardSummary] = useState<WorkoutSummary | null>(null);
+  const [dashboardWorkouts, setDashboardWorkouts] = useState<Workout[]>([]);
+  const [dashboardWeights, setDashboardWeights] = useState<BodyWeightEntry[]>([]);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState('');
   const [programFilter, setProgramFilter] = useState<'ALL' | AccessType>('ALL');
   const [pageError, setPageError] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -109,6 +131,25 @@ function App() {
   const loadProgramCatalog = useCallback(async () => {
     const result = await getPrograms();
     setPrograms(result);
+  }, []);
+
+  const loadDashboard = useCallback(async (accessToken: string) => {
+    setDashboardLoading(true);
+    setDashboardError('');
+    try {
+      const [summary, workouts, weights] = await Promise.all([
+        getWorkoutSummary(accessToken),
+        getWorkoutHistory(accessToken),
+        getWeightHistory(accessToken),
+      ]);
+      setDashboardSummary(summary);
+      setDashboardWorkouts(workouts.filter((workout) => workout.completedAt !== null));
+      setDashboardWeights(weights);
+    } catch (error) {
+      setDashboardError(error instanceof Error ? error.message : 'Не удалось загрузить статистику.');
+    } finally {
+      setDashboardLoading(false);
+    }
   }, []);
 
   const authenticateUser = useCallback(async () => {
@@ -127,6 +168,10 @@ function App() {
       setToken(auth.accessToken);
       const currentUser = await getCurrentUser(auth.accessToken);
       setIsAdmin(currentUser.role === 'ADMIN');
+      const active = await getActiveWorkout(auth.accessToken);
+      setResumableWorkout(active);
+      setShowResumePrompt(active !== null);
+      void loadDashboard(auth.accessToken);
       setAuthState('ready');
       if (currentUser.profileComplete) {
         try {
@@ -142,11 +187,12 @@ function App() {
       setAuthState('failed');
       setPageError(error instanceof Error ? error.message : 'Не удалось выполнить вход.');
     }
-  }, []);
+  }, [loadDashboard]);
 
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
+    setTelegramInitDataProvider(() => WebApp.initData);
     void authenticateUser();
     void loadProgramCatalog().catch((error: unknown) => {
       setPageError(error instanceof Error ? error.message : 'Не удалось загрузить программы.');
@@ -159,23 +205,79 @@ function App() {
     if (theme.button_color) document.documentElement.style.setProperty('--tg-button', theme.button_color);
   }, [authenticateUser, loadProgramCatalog]);
 
+  useEffect(() => {
+    if (location.pathname === '/') {
+      navigate('/home', { replace: true });
+      return;
+    }
+    setTab(tabFromPath(location.pathname));
+  }, [location.pathname, navigate]);
+
+  useEffect(() => {
+    const handleBack = () => {
+      if (activeWorkout) {
+        setResumableWorkout(activeWorkout);
+        setActiveWorkout(null);
+        setShowResumePrompt(true);
+        navigate('/home');
+      } else if (selectedProgram) {
+        setSelectedProgram(null);
+        navigate('/programs');
+      } else if (location.pathname !== '/home') {
+        navigate('/home');
+      }
+    };
+    if (activeWorkout || selectedProgram || location.pathname !== '/home') {
+      WebApp.BackButton.show();
+    } else {
+      WebApp.BackButton.hide();
+    }
+    WebApp.BackButton.onClick(handleBack);
+    return () => {
+      WebApp.BackButton.offClick(handleBack);
+    };
+  }, [activeWorkout, location.pathname, navigate, selectedProgram]);
+
   const visiblePrograms = useMemo(
     () => programs.filter((program) => programFilter === 'ALL' || program.accessType === programFilter),
     [programFilter, programs],
   );
 
-  async function openProgram(program: Program) {
+  function navigateToTab(nextTab: AppTab) {
+    setSelectedProgram(null);
+    setTab(nextTab);
+    navigate(`/${nextTab}`);
+  }
+
+  const openProgram = useCallback(async (program: Program) => {
     setSelectedProgram(program);
     setProgramWorkouts(null);
     setPageError('');
+    navigate(`/programs/${program.id}`);
     if (program.accessType === 'FREE' && token) {
+      setProgramWorkoutsLoading(true);
       try {
         setProgramWorkouts(await getProgramWorkouts(token, program.id));
       } catch (error) {
+        setProgramWorkouts([]);
         setPageError(error instanceof Error ? error.message : 'Не удалось загрузить программу.');
+      } finally {
+        setProgramWorkoutsLoading(false);
       }
+    } else {
+      setProgramWorkoutsLoading(false);
     }
-  }
+  }, [navigate, token]);
+
+  useEffect(() => {
+    const match = location.pathname.match(/^\/programs\/(\d+)$/);
+    if (!match) return;
+    const program = programs.find((candidate) => candidate.id === Number(match[1]));
+    const needsSelection = program && selectedProgram?.id !== program.id;
+    const needsWorkoutLoad = program?.accessType === 'FREE'
+      && token && programWorkouts === null && !programWorkoutsLoading;
+    if (program && (needsSelection || needsWorkoutLoad)) void openProgram(program);
+  }, [location.pathname, openProgram, programWorkouts, programWorkoutsLoading, programs, selectedProgram?.id, token]);
 
   async function handleStartWorkout(programWorkout: ProgramWorkout) {
     if (!token) return;
@@ -183,6 +285,9 @@ function App() {
     setPageError('');
     try {
       setActiveWorkout(await startWorkout(token, programWorkout.id));
+      setResumableWorkout(null);
+      setShowResumePrompt(false);
+      navigate('/workout');
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Не удалось начать тренировку.');
     } finally {
@@ -221,6 +326,9 @@ function App() {
     setPageError('');
     try {
       setActiveWorkout(await startCustomWorkout(token, title, exercises));
+      setResumableWorkout(null);
+      setShowResumePrompt(false);
+      navigate('/workout');
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Не удалось создать тренировку.');
       throw error;
@@ -232,9 +340,12 @@ function App() {
     setPageError('');
     try {
       await completeWorkout(token, workoutId);
+      void loadDashboard(token);
       setActiveWorkout(null);
+      setResumableWorkout(null);
+      setShowResumePrompt(false);
       setSelectedProgram(null);
-      setTab('diary');
+      navigateToTab('diary');
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Не удалось завершить тренировку.');
       throw error;
@@ -286,13 +397,12 @@ function App() {
   if (selectedProgram) {
     return (
       <AppShell activeTab="programs" onNavigate={(nextTab) => {
-        setSelectedProgram(null);
-        setTab(nextTab);
+        navigateToTab(nextTab);
       }} isAdmin={isAdmin}>
         <ProgramDetails
           program={selectedProgram}
           workouts={programWorkouts}
-          onBack={() => setSelectedProgram(null)}
+          onBack={() => navigateToTab('programs')}
           onRefresh={() => void openProgram(selectedProgram)}
           onStartWorkout={handleStartWorkout}
           onPurchase={handlePurchaseProgram}
@@ -305,9 +415,27 @@ function App() {
   }
 
   return (
-    <AppShell activeTab={tab} onNavigate={setTab} isAdmin={isAdmin}>
+    <AppShell activeTab={tab} onNavigate={navigateToTab} isAdmin={isAdmin}>
       {pageError && <div className="inline-error" role="alert">{pageError}<button onClick={() => setPageError('')} aria-label="Закрыть">×</button></div>}
-      {tab === 'home' && <Home profile={profile} programs={programs} onOpenPrograms={() => setTab('programs')} onOpenProgram={openProgram} />}
+      {tab === 'home' && <Home
+        profile={profile}
+        programs={programs}
+        summary={dashboardSummary}
+        workouts={dashboardWorkouts}
+        weightHistory={dashboardWeights}
+        loading={dashboardLoading}
+        error={dashboardError}
+        onRetry={() => token && void loadDashboard(token)}
+        resumableWorkout={resumableWorkout}
+        onResumeWorkout={() => {
+          if (resumableWorkout) {
+            setActiveWorkout(resumableWorkout);
+            navigate('/workout');
+          }
+        }}
+        onOpenPrograms={() => navigateToTab('programs')}
+        onOpenProgram={openProgram}
+      />}
       {tab === 'programs' && (
         <Programs
           programs={visiblePrograms}
@@ -325,6 +453,17 @@ function App() {
         />
       )}
       {tab === 'admin' && isAdmin && token && <AdminPage token={token} />}
+      {showResumePrompt && resumableWorkout && (
+        <ResumeWorkoutPrompt
+          workout={resumableWorkout}
+          onResume={() => {
+            setActiveWorkout(resumableWorkout);
+            setShowResumePrompt(false);
+            navigate('/workout');
+          }}
+          onLater={() => setShowResumePrompt(false)}
+        />
+      )}
     </AppShell>
   );
 }
@@ -361,19 +500,38 @@ function AppShell({ activeTab, onNavigate, isAdmin, children }: { activeTab: App
   );
 }
 
-function Home({ profile, programs, onOpenPrograms, onOpenProgram }: {
+function Home({ profile, programs, summary, workouts, weightHistory, loading, error, onRetry,
+  resumableWorkout, onResumeWorkout, onOpenPrograms, onOpenProgram }: {
   profile: Profile | null;
   programs: Program[];
+  summary: WorkoutSummary | null;
+  workouts: Workout[];
+  weightHistory: BodyWeightEntry[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  resumableWorkout: Workout | null;
+  onResumeWorkout: () => void;
   onOpenPrograms: () => void;
   onOpenProgram: (program: Program) => void;
 }) {
   const featured = programs.find((program) => program.accessType === 'FREE');
   const firstName = profile?.name.trim().split(/\s+/)[0] || WebApp.initDataUnsafe.user?.first_name || 'Атлет';
+  const latestWeight = weightHistory[0]?.weightKg ?? profile?.weightKg ?? null;
+  const oldestWeight = weightHistory.at(-1)?.weightKg ?? null;
+  const weightChange = latestWeight !== null && oldestWeight !== null && weightHistory.length > 1
+    ? latestWeight - oldestWeight
+    : null;
+  const totalTrainingSeconds = workouts.reduce((total, workout) => total + (workout.durationSeconds ?? 0), 0);
+  const latestWorkout = workouts[0];
+  const today = new Intl.DateTimeFormat('ru-RU', {
+    weekday: 'long', day: 'numeric', month: 'long', timeZone: profile?.timezone || undefined,
+  }).format(new Date());
 
   return (
     <section className="page home-page">
       <div className="welcome-row">
-        <div><p className="eyebrow">РАБОТАЙ НАД СОБОЙ</p><h1>Привет, {firstName}<span className="accent">.</span></h1></div>
+        <div><p className="eyebrow">{today.toLocaleUpperCase('ru-RU')}</p><h1>Привет, {firstName}<span className="accent">.</span></h1></div>
         <div className="avatar">{firstName.slice(0, 1).toUpperCase()}</div>
       </div>
       <div className="hero-card">
@@ -385,6 +543,35 @@ function Home({ profile, programs, onOpenPrograms, onOpenProgram }: {
         </div>
         <div className="hero-shape" aria-hidden="true"><span>01</span></div>
       </div>
+      {resumableWorkout && <button className="resume-workout-button" onClick={onResumeWorkout}>
+        Продолжить занятие: {resumableWorkout.title} →
+      </button>}
+      <div className="section-heading"><div><p className="eyebrow">ТВОИ ДАННЫЕ</p><h2>Прогресс</h2></div></div>
+      {loading ? (
+        <div className="dashboard-loading" role="status">Загружаем статистику…</div>
+      ) : error ? (
+        <div className="dashboard-error" role="alert"><span>{error}</span><button className="text-button" onClick={onRetry}>Повторить</button></div>
+      ) : (
+        <>
+          <div className="stats-grid">
+            <div className="stats-tile"><span>ЭТА НЕДЕЛЯ</span><strong>{summary?.workoutsThisWeek ?? 0}</strong><small>тренировок</small></div>
+            <div className="stats-tile"><span>ЭТОТ МЕСЯЦ</span><strong>{summary?.workoutsThisMonth ?? 0}</strong><small>тренировок</small></div>
+            <div className="stats-tile"><span>ЗА ВСЁ ВРЕМЯ</span><strong>{formatDuration(totalTrainingSeconds)}</strong><small>{workouts.length} занятий завершено</small></div>
+            <div className="stats-tile"><span>ТЕКУЩИЙ ВЕС</span><strong>{latestWeight === null ? '—' : `${latestWeight} кг`}</strong><small>{weightChange === null ? 'Добавьте измерение в профиле' : `${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)} кг за историю`}</small></div>
+          </div>
+          <div className="dashboard-recent">
+            <p className="eyebrow">ПОСЛЕДНЯЯ ТРЕНИРОВКА</p>
+            {latestWorkout ? (
+              <div className="dashboard-recent-row">
+                <div><strong>{latestWorkout.title}</strong><span>{new Intl.DateTimeFormat('ru-RU', {
+                  dateStyle: 'medium', timeZone: profile?.timezone || undefined,
+                }).format(new Date(latestWorkout.completedAt ?? latestWorkout.startedAt))}</span></div>
+                <b>{formatDuration(latestWorkout.durationSeconds)}</b>
+              </div>
+            ) : <p className="muted">Завершённые тренировки появятся здесь.</p>}
+          </div>
+        </>
+      )}
       <div className="section-heading">
         <div><p className="eyebrow">НАЧНИ СЕГОДНЯ</p><h2>Твоя программа</h2></div>
         <button className="text-button" onClick={onOpenPrograms}>Все <span>→</span></button>
@@ -393,6 +580,26 @@ function Home({ profile, programs, onOpenPrograms, onOpenProgram }: {
       <div className="tip-card"><span className="tip-icon">✳</span><p><strong>Маленький шаг — тоже прогресс.</strong><br />Регулярность важнее идеального плана.</p></div>
     </section>
   );
+}
+
+interface PendingSetUpdate {
+  setId: number;
+  actualWeightKg: number | null;
+  actualReps: number | null;
+  completed: boolean;
+}
+
+function pendingSetUpdatesKey(workoutId: number): string {
+  return `fitness-pending-set-updates:${workoutId}`;
+}
+
+function readPendingSetUpdates(workoutId: number): PendingSetUpdate[] {
+  try {
+    const stored = sessionStorage.getItem(pendingSetUpdatesKey(workoutId));
+    return stored ? JSON.parse(stored) as PendingSetUpdate[] : [];
+  } catch {
+    return [];
+  }
 }
 
 function Programs({ programs, filter, onFilterChange, onOpenProgram }: {
@@ -507,16 +714,82 @@ function WorkoutSession({ token, workout, onChange, onComplete }: {
   onComplete: () => Promise<void>;
 }) {
   const [exerciseIndex, setExerciseIndex] = useState(0);
-  const [inputs, setInputs] = useState<Record<number, { weight: string; reps: string }>>({});
+  const [inputs, setInputs] = useState<Record<number, { weight: string; reps: string }>>(() => {
+    const savedInputs: Record<number, { weight: string; reps: string }> = {};
+    for (const update of readPendingSetUpdates(workout.id)) {
+      savedInputs[update.setId] = {
+        weight: update.actualWeightKg?.toString() ?? '',
+        reps: update.actualReps?.toString() ?? '',
+      };
+    }
+    return savedInputs;
+  });
   const [savingSetId, setSavingSetId] = useState<number | null>(null);
+  const [pendingUpdates, setPendingUpdates] = useState(() => readPendingSetUpdates(workout.id));
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'pending'>('saved');
   const [restUntil, setRestUntil] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now);
   const [isFinishing, setIsFinishing] = useState(false);
   const [error, setError] = useState('');
+  const syncingPendingUpdates = useRef(false);
   const activeExercises = workout.exercises.filter((exercise) => !exercise.skipped);
   const exercise = activeExercises[exerciseIndex];
   const restRemaining = restUntil === null ? 0 : Math.max(0, Math.ceil((restUntil - now) / 1000));
   const elapsedSeconds = Math.max(0, Math.floor((now - new Date(workout.startedAt).getTime()) / 1000));
+
+  const persistPendingUpdates = useCallback((updates: PendingSetUpdate[]) => {
+    setPendingUpdates(updates);
+    try {
+      if (updates.length === 0) sessionStorage.removeItem(pendingSetUpdatesKey(workout.id));
+      else sessionStorage.setItem(pendingSetUpdatesKey(workout.id), JSON.stringify(updates));
+    } catch {
+      setError('Не удалось сохранить очередь синхронизации в этом браузере.');
+    }
+  }, [workout.id]);
+
+  const syncPendingChanges = useCallback(async (): Promise<boolean> => {
+    if (syncingPendingUpdates.current) return false;
+    const queue = readPendingSetUpdates(workout.id);
+    if (queue.length === 0) {
+      setSaveStatus('saved');
+      return true;
+    }
+    if (!navigator.onLine) {
+      setSaveStatus('pending');
+      return false;
+    }
+
+    syncingPendingUpdates.current = true;
+    setSaveStatus('saving');
+    try {
+      let remaining = queue;
+      for (const update of queue) {
+        const updatedWorkout = await updateWorkoutSet(token, workout.id, update.setId, {
+          actualWeightKg: update.actualWeightKg,
+          actualReps: update.actualReps,
+          completed: update.completed,
+        });
+        onChange(updatedWorkout);
+        remaining = remaining.filter((pending) => pending.setId !== update.setId);
+        persistPendingUpdates(remaining);
+      }
+      setSaveStatus('saved');
+      setError('');
+      return true;
+    } catch {
+      setSaveStatus('pending');
+      return false;
+    } finally {
+      syncingPendingUpdates.current = false;
+    }
+  }, [onChange, persistPendingUpdates, token, workout.id]);
+
+  useEffect(() => {
+    const handleOnline = () => { void syncPendingChanges(); };
+    if (pendingUpdates.length > 0) handleOnline();
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [pendingUpdates.length, syncPendingChanges]);
 
   useEffect(() => {
     if (restUntil === null) return undefined;
@@ -537,18 +810,34 @@ function WorkoutSession({ token, workout, onChange, onComplete }: {
     const set = exercise.sets.find((item) => item.id === setId);
     if (!set) return;
     const values = inputs[setId];
+    const update: PendingSetUpdate = {
+      setId,
+      actualWeightKg: values?.weight ? Number(values.weight) : set.actualWeightKg,
+      actualReps: values?.reps ? Number(values.reps) : set.actualReps,
+      completed,
+    };
     setSavingSetId(setId);
+    setSaveStatus('saving');
     setError('');
     try {
-      const updated = await updateWorkoutSet(token, workout.id, setId, {
-        actualWeightKg: values?.weight ? Number(values.weight) : set.actualWeightKg,
-        actualReps: values?.reps ? Number(values.reps) : set.actualReps,
-        completed,
-      });
+      const updated = await updateWorkoutSet(token, workout.id, setId, update);
       onChange(updated);
+      persistPendingUpdates(readPendingSetUpdates(workout.id).filter((pending) => pending.setId !== setId));
+      setSaveStatus('saved');
       if (completed && exercise.restSeconds > 0) setRestUntil(Date.now() + exercise.restSeconds * 1000);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Не удалось сохранить подход.');
+      const retryable = !(requestError instanceof ApiError)
+        || requestError.status >= 500
+        || [401, 408, 429].includes(requestError.status);
+      if (retryable) {
+        const next = [...readPendingSetUpdates(workout.id).filter((pending) => pending.setId !== setId), update];
+        persistPendingUpdates(next);
+        setSaveStatus('pending');
+        setError('Нет связи с сервером. Подход сохранён на устройстве и синхронизируется автоматически.');
+      } else {
+        setSaveStatus('saved');
+        setError(requestError instanceof Error ? requestError.message : 'Не удалось сохранить подход.');
+      }
     } finally {
       setSavingSetId(null);
     }
@@ -576,6 +865,10 @@ function WorkoutSession({ token, workout, onChange, onComplete }: {
   }
 
   async function finishWorkout() {
+    if (pendingUpdates.length > 0 && !(await syncPendingChanges())) {
+      setError('Завершение недоступно, пока несинхронизированные подходы не будут отправлены.');
+      return;
+    }
     setIsFinishing(true);
     try {
       await onComplete();
@@ -598,6 +891,10 @@ function WorkoutSession({ token, workout, onChange, onComplete }: {
           <h1>{exercise ? `Упражнение ${String(exerciseIndex + 1).padStart(2, '0')}` : 'Тренировка завершена'}</h1>
           <div className="session-progress"><span style={{ width: `${activeExercises.length ? ((exerciseIndex + 1) / activeExercises.length) * 100 : 100}%` }} /></div>
           <p className="session-progress-label">{exercise ? `${exerciseIndex + 1} из ${activeExercises.length} упражнений` : 'Все упражнения отмечены'}</p>
+          <p className={`save-status save-status-${saveStatus}`} role="status">
+            {saveStatus === 'saving' ? 'Синхронизируем подходы…' : saveStatus === 'pending'
+              ? `Ожидает синхронизации: ${pendingUpdates.length}` : 'Данные тренировки сохранены'}
+          </p>
         </div>
         {error && <div className="inline-error" role="alert">{error}<button onClick={() => setError('')} aria-label="Закрыть">×</button></div>}
         {exercise ? (
@@ -639,7 +936,7 @@ function WorkoutSession({ token, workout, onChange, onComplete }: {
         ) : (
           <div className="workout-done-card"><div className="done-mark">✓</div><h2>Отличная работа!</h2><p>Тренировка готова к сохранению в дневник.</p></div>
         )}
-        <button className="finish-workout-button" disabled={isFinishing} onClick={() => void finishWorkout()}>
+        <button className="finish-workout-button" disabled={isFinishing || saveStatus === 'saving'} onClick={() => void finishWorkout()}>
           {isFinishing ? 'Сохраняем тренировку…' : 'Завершить тренировку'} <span>→</span>
         </button>
       </section>

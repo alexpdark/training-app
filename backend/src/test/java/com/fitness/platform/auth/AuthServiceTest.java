@@ -70,7 +70,7 @@ class AuthServiceTest {
 
         assertEquals("access-token", response.accessToken());
         assertEquals(43, response.refreshToken().length());
-        verify(refreshTokenRepository).save(any(RefreshToken.class));
+        verify(refreshTokenRepository).saveAndFlush(any(RefreshToken.class));
     }
 
     @Test
