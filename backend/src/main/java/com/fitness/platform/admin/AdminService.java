@@ -107,7 +107,7 @@ public class AdminService {
     @Transactional
     public ProgramWorkoutAdminDetails createProgramWorkout(long programId, ProgramWorkoutRequest request) {
         WorkoutProgram program = findProgram(programId);
-        short sequence = (short) (workoutRepository.findAllByProgram_IdOrderBySequenceNo(programId).size() + 1);
+        short sequence = nextSequence(workoutRepository.findMaxSequenceNoByProgramId(programId));
         ProgramWorkout workout = workoutRepository.save(new ProgramWorkout(program, request.title().trim(), sequence));
         return new ProgramWorkoutAdminDetails(workout.getId(), workout.getTitle(), workout.getSequenceNo(), List.of());
     }
@@ -145,8 +145,7 @@ public class AdminService {
         if (!exercise.isActive()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Archived exercises cannot be assigned");
         }
-        short sequence = (short) (programExerciseRepository
-                .findAllByProgramWorkout_IdOrderBySequenceNo(workoutId).size() + 1);
+        short sequence = nextSequence(programExerciseRepository.findMaxSequenceNoByProgramWorkoutId(workoutId));
         ProgramExercise assignment = programExerciseRepository.save(new ProgramExercise(
                 workout, exercise, sequence, request.sets().shortValue(), request.reps().trim(),
                 request.restSeconds(), request.recommendedWeightKg()
@@ -192,6 +191,13 @@ public class AdminService {
                 || (accessType == AccessType.PAID && priceStars <= 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Free programs cost 0 Stars; paid programs require a positive price");
         }
+    }
+
+    private short nextSequence(int currentMaximum) {
+        if (currentMaximum >= Short.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The sequence limit has been reached");
+        }
+        return (short) (currentMaximum + 1);
     }
 
     private ProgramService.ProgramSummary toProgramSummary(WorkoutProgram program) {

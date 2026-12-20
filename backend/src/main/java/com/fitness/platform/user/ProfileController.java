@@ -76,7 +76,8 @@ record ProfileRequest(
         @NotNull @Min(80) @Max(250) Integer heightCm,
         @NotNull @DecimalMin("20.00") @DecimalMax("500.00") java.math.BigDecimal weightKg,
         @NotNull TrainingGoal trainingGoal,
-        @NotNull FitnessLevel fitnessLevel
+        @NotNull FitnessLevel fitnessLevel,
+        @Size(max = 64) @ValidTimeZone String timezone
 ) {
 }
 
@@ -88,10 +89,12 @@ record ProfileResponse(
         short heightCm,
         java.math.BigDecimal weightKg,
         TrainingGoal trainingGoal,
-        FitnessLevel fitnessLevel
+        FitnessLevel fitnessLevel,
+        String timezone
 ) {
     static ProfileResponse from(UserProfile profile, java.math.BigDecimal weightKg) {
         return new ProfileResponse(profile.getUserId(), profile.getName(), profile.getGender(),
-                profile.getAge(), profile.getHeightCm(), weightKg, profile.getTrainingGoal(), profile.getFitnessLevel());
+                profile.getAge(), profile.getHeightCm(), weightKg, profile.getTrainingGoal(),
+                profile.getFitnessLevel(), profile.getTimezone());
     }
 }

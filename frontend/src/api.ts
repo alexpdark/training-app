@@ -230,9 +230,10 @@ export interface Profile {
   weightKg: number | null;
   trainingGoal: TrainingGoal;
   fitnessLevel: FitnessLevel;
+  timezone: string;
 }
 
-export type ProfileInput = Omit<Profile, 'userId' | 'weightKg'> & { weightKg: number };
+export type ProfileInput = Omit<Profile, 'userId' | 'weightKg' | 'timezone'> & { weightKg: number };
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -513,5 +514,6 @@ export function getProfile(token: string): Promise<Profile> {
 }
 
 export function saveProfile(token: string, profile: ProfileInput): Promise<Profile> {
-  return request('/profile', token, { method: 'PUT', body: JSON.stringify(profile) });
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return request('/profile', token, { method: 'PUT', body: JSON.stringify({ ...profile, timezone }) });
 }

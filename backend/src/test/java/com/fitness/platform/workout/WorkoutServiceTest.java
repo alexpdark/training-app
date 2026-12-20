@@ -6,8 +6,12 @@ import com.fitness.platform.program.ProgramWorkout;
 import com.fitness.platform.program.ProgramWorkoutRepository;
 import com.fitness.platform.program.WorkoutProgram;
 import com.fitness.platform.user.User;
+import com.fitness.platform.user.UserProfile;
+import com.fitness.platform.user.UserProfileRepository;
 import com.fitness.platform.user.UserRepository;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,6 +40,10 @@ class WorkoutServiceTest {
     private ProgramPurchaseRepository purchaseRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private UserProfileRepository profileRepository;
+    @Mock
+    private Clock clock;
     @Mock
     private ProgramWorkout template;
     @Mock
@@ -108,5 +116,38 @@ class WorkoutServiceTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         verify(workoutRepository, never()).findAllByUser_IdAndCompletedAtIsNotNullOrderByCompletedAtDesc(12L);
+    }
+
+    @Test
+    void calculatesSummaryBoundariesInUserTimezone() {
+        UserProfile profile = org.mockito.Mockito.mock(UserProfile.class);
+        when(profileRepository.findById(12L)).thenReturn(Optional.of(profile));
+        when(profile.getTimezone()).thenReturn("Europe/Minsk");
+        ZoneId minsk = ZoneId.of("Europe/Minsk");
+        when(clock.withZone(minsk)).thenReturn(Clock.fixed(
+                Instant.parse("2026-01-04T22:00:00Z"), minsk));
+        when(workoutRepository.countByUser_IdAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
+                org.mockito.ArgumentMatchers.eq(12L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(1L, 2L);
+
+        workoutService.getSummary(12L);
+
+        verify(workoutRepository).countByUser_IdAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
+                12L, Instant.parse("2026-01-04T21:00:00Z"), Instant.parse("2026-01-11T21:00:00Z"));
+        verify(workoutRepository).countByUser_IdAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
+                12L, Instant.parse("2025-12-31T21:00:00Z"), Instant.parse("2026-01-31T21:00:00Z"));
+    }
+
+    @Test
+    void filtersHistoryByLocalCalendarDays() {
+        UserProfile profile = org.mockito.Mockito.mock(UserProfile.class);
+        when(profileRepository.findById(12L)).thenReturn(Optional.of(profile));
+        when(profile.getTimezone()).thenReturn("Europe/Minsk");
+
+        workoutService.getWorkoutHistory(12L, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 1));
+
+        verify(workoutRepository)
+                .findAllByUser_IdAndCompletedAtIsNotNullAndCompletedAtGreaterThanEqualAndCompletedAtLessThanOrderByCompletedAtDesc(
+                        12L, Instant.parse("2025-12-31T21:00:00Z"), Instant.parse("2026-01-01T21:00:00Z"));
     }
 }
