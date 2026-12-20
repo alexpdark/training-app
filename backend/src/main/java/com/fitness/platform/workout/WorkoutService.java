@@ -80,7 +80,8 @@ public class WorkoutService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Workout template not found");
         }
         if (template.getProgram().getAccessType() == AccessType.PAID
-                && !purchaseRepository.existsByUser_IdAndProgram_Id(userId, template.getProgram().getId())) {
+                && !purchaseRepository.existsByUser_IdAndProgram_IdAndRevokedAtIsNull(
+                        userId, template.getProgram().getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Purchase required to access this program");
         }
         User user = userRepository.findById(userId)

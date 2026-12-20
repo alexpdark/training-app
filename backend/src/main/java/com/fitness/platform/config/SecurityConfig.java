@@ -83,6 +83,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(
                                 "/api/v1/auth/telegram",
+                                "/api/v1/auth/refresh",
+                                "/api/v1/auth/logout",
                                 "/api/v1/telegram/webhook",
                                 "/actuator/health/**",
                                 "/v3/api-docs/**",

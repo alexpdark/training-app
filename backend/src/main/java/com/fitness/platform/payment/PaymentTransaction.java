@@ -58,14 +58,18 @@ public class PaymentTransaction {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     protected PaymentTransaction() {
     }
 
-    public PaymentTransaction(User user, WorkoutProgram program, String invoicePayload) {
+    public PaymentTransaction(User user, WorkoutProgram program, String invoicePayload, Instant expiresAt) {
         this.user = user;
         this.program = program;
         this.invoicePayload = invoicePayload;
         this.amountStars = program.getPriceStars();
+        this.expiresAt = expiresAt;
     }
 
     public void succeed(String chargeId) {
@@ -109,4 +113,5 @@ public class PaymentTransaction {
     public int getAmountStars() { return amountStars; }
     public String getCurrency() { return currency; }
     public PaymentStatus getStatus() { return status; }
+    public Instant getExpiresAt() { return expiresAt; }
 }

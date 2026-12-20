@@ -26,6 +26,9 @@ import {
   getWeightHistory,
   getWorkoutHistory,
   getWorkoutSummary,
+  getAuthSession,
+  onAuthSessionChange,
+  setTelegramInitDataProvider,
   updateAdminAssignment,
   updateAdminExercise,
   saveProfile,
@@ -114,7 +117,9 @@ function App() {
   const authenticateUser = useCallback(async () => {
     setAuthState('loading');
     setPageError('');
-    if (!WebApp.initData) {
+    setTelegramInitDataProvider(() => WebApp.initData);
+    const storedSession = getAuthSession();
+    if (!storedSession && !WebApp.initData) {
       setAuthState('failed');
       setPageError('Откройте приложение через Telegram, чтобы выполнить вход.');
       return;
@@ -123,14 +128,17 @@ function App() {
     try {
       WebApp.ready();
       WebApp.expand();
-      const auth = await authenticate(WebApp.initData);
-      setToken(auth.accessToken);
-      const currentUser = await getCurrentUser(auth.accessToken);
+      const accessToken = storedSession
+        ? storedSession.accessToken
+        : (await authenticate(WebApp.initData)).accessToken;
+      const currentUser = await getCurrentUser(accessToken);
+      const currentAccessToken = getAuthSession()?.accessToken ?? accessToken;
+      setToken(currentAccessToken);
       setIsAdmin(currentUser.role === 'ADMIN');
       setAuthState('ready');
       if (currentUser.profileComplete) {
         try {
-          setProfile(await getProfile(auth.accessToken));
+          setProfile(await getProfile(currentAccessToken));
         } catch (error) {
           if (!(error instanceof ApiError && error.status === 404)) throw error;
           setProfile(null);
@@ -147,6 +155,7 @@ function App() {
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
+    const unsubscribe = onAuthSessionChange((session) => setToken(session?.accessToken ?? null));
     void authenticateUser();
     void loadProgramCatalog().catch((error: unknown) => {
       setPageError(error instanceof Error ? error.message : 'Не удалось загрузить программы.');
@@ -157,6 +166,7 @@ function App() {
     if (theme.text_color) document.documentElement.style.setProperty('--tg-text', theme.text_color);
     if (theme.hint_color) document.documentElement.style.setProperty('--tg-hint', theme.hint_color);
     if (theme.button_color) document.documentElement.style.setProperty('--tg-button', theme.button_color);
+    return unsubscribe;
   }, [authenticateUser, loadProgramCatalog]);
 
   const visiblePrograms = useMemo(

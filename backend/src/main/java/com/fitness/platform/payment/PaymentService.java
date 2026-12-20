@@ -4,6 +4,8 @@ import com.fitness.platform.program.AccessType;
 import com.fitness.platform.program.ProgramPurchase;
 import com.fitness.platform.program.ProgramPurchaseRepository;
 import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -14,6 +16,7 @@ import java.util.Optional;
 
 @Service
 public class PaymentService {
+    private static final Logger logger = LoggerFactory.getLogger(PaymentService.class);
     private final PaymentTransactionRepository transactionRepository;
     private final ProgramPurchaseRepository purchaseRepository;
     private final TelegramBotClient telegramBotClient;
@@ -51,6 +54,7 @@ public class PaymentService {
         if (optional.isEmpty()) return PreCheckoutResult.deny("This invoice is invalid or expired.");
         PaymentTransaction transaction = optional.get();
         if (transaction.getStatus() != PaymentStatus.PENDING
+                || transaction.getExpiresAt() == null || !transaction.getExpiresAt().isAfter(Instant.now())
                 || transaction.getUser().getTelegramUserId().longValue() != telegramUserId
                 || !"XTR".equals(currency)
                 || transaction.getAmountStars() != amount
@@ -77,8 +81,12 @@ public class PaymentService {
                 && chargeId.equals(transaction.getTelegramChargeId())) {
             return;
         }
-        if (transaction.getStatus() != PaymentStatus.PENDING) {
+        if (transaction.getStatus() != PaymentStatus.PENDING && transaction.getStatus() != PaymentStatus.FAILED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment is not pending");
+        }
+        if (transaction.getStatus() == PaymentStatus.FAILED
+                || transaction.getExpiresAt() == null || !transaction.getExpiresAt().isAfter(Instant.now())) {
+            logger.warn("Processing successful Telegram payment for expired or failed invoice payload {}", payload);
         }
         Optional<PaymentTransaction> previousCharge = transactionRepository.findByTelegramChargeId(chargeId);
         if (previousCharge.isPresent() && !previousCharge.get().getId().equals(transaction.getId())) {

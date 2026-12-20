@@ -10,31 +10,46 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.HexFormat;
 
 @Service
 public class AuthService {
     private final TelegramInitDataVerifier verifier;
     private final UserRepository userRepository;
     private final JwtEncoder jwtEncoder;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final String botToken;
     private final String issuer;
     private final Duration expiration;
+    private final Duration refreshExpiration;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(TelegramInitDataVerifier verifier,
                        UserRepository userRepository,
                        JwtEncoder jwtEncoder,
+                       RefreshTokenRepository refreshTokenRepository,
                        @Value("${app.telegram.bot-token}") String botToken,
                        @Value("${app.jwt.issuer}") String issuer,
-                       @Value("${app.jwt.expiration}") Duration expiration) {
+                       @Value("${app.jwt.expiration}") Duration expiration,
+                       @Value("${app.jwt.refresh-expiration:PT720H}") Duration refreshExpiration) {
         this.verifier = verifier;
         this.userRepository = userRepository;
         this.jwtEncoder = jwtEncoder;
+        this.refreshTokenRepository = refreshTokenRepository;
         this.botToken = botToken;
         this.issuer = issuer;
         this.expiration = expiration;
+        this.refreshExpiration = refreshExpiration;
     }
 
     @Transactional
@@ -43,6 +58,49 @@ public class AuthService {
         User user = userRepository.findByTelegramUserId(telegramUser.id())
                 .orElseGet(() -> userRepository.save(User.create(telegramUser.id())));
 
+        return issueTokens(user);
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public AuthResponse refresh(String rawRefreshToken) {
+        RefreshToken oldToken = refreshTokenRepository.findByTokenHashForUpdate(hash(rawRefreshToken))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
+        Instant now = Instant.now();
+        long userId = oldToken.getUser().getId();
+        if (oldToken.getRevokedAt() != null) {
+            refreshTokenRepository.revokeAllActiveByUserId(userId, now);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token reuse detected");
+        }
+        if (!oldToken.getExpiresAt().isAfter(now)) {
+            oldToken.revoke(now);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token has expired");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User no longer exists"));
+        String rawReplacement = newRefreshToken();
+        RefreshToken replacement = refreshTokenRepository.saveAndFlush(new RefreshToken(
+                user, hash(rawReplacement), now.plus(refreshExpiration)
+        ));
+        oldToken.replaceWith(replacement, now);
+        return issueTokens(user, rawReplacement);
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken) {
+        refreshTokenRepository.findByTokenHashForUpdate(hash(rawRefreshToken))
+                .ifPresent(token -> token.revoke(Instant.now()));
+    }
+
+    private AuthResponse issueTokens(User user) {
+        String rawRefreshToken = newRefreshToken();
+        refreshTokenRepository.save(new RefreshToken(
+                user, hash(rawRefreshToken), Instant.now().plus(refreshExpiration)
+        ));
+        return issueTokens(user, rawRefreshToken);
+    }
+
+    private AuthResponse issueTokens(User user, String rawRefreshToken) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(expiration);
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -55,6 +113,21 @@ public class AuthService {
         String token = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims
         )).getTokenValue();
-        return new AuthResponse(token, "Bearer", expiresAt, user.getProfile() != null);
+        return new AuthResponse(token, rawRefreshToken, "Bearer", expiresAt, user.getProfile() != null);
+    }
+
+    private String newRefreshToken() {
+        byte[] bytes = new byte[32];
+        secureRandom.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private String hash(String token) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 }

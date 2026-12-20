@@ -10,6 +10,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -88,8 +90,35 @@ class PaymentServiceTest {
         verify(purchaseRepository, never()).saveAndFlush(any());
     }
 
+    @Test
+    void deniesPreCheckoutForExpiredInvoice() {
+        PaymentTransaction transaction = new PaymentTransaction(user, program, "payload", Instant.now().minusSeconds(1));
+        when(transactionRepository.findByInvoicePayload("payload")).thenReturn(Optional.of(transaction));
+
+        PaymentService.PreCheckoutResult result = paymentService.validatePreCheckout("payload", 42, "XTR", 499);
+
+        assertEquals(false, result.approved());
+    }
+
+    @Test
+    void grantsAccessWhenTelegramConfirmsPaymentAfterInvoiceExpired() {
+        PaymentTransaction transaction = pendingTransaction();
+        transaction.fail();
+        when(user.getTelegramUserId()).thenReturn(42L);
+        when(user.getId()).thenReturn(7L);
+        when(program.getId()).thenReturn(9L);
+        when(transactionRepository.findByInvoicePayloadForUpdate("payload")).thenReturn(Optional.of(transaction));
+        when(purchaseRepository.findByUser_IdAndProgram_IdAndRevokedAtIsNull(7L, 9L))
+                .thenReturn(Optional.empty());
+
+        paymentService.processSuccessfulPayment("payload", 42, "XTR", 499, "charge-late");
+
+        assertEquals(PaymentStatus.SUCCEEDED, transaction.getStatus());
+        verify(purchaseRepository).saveAndFlush(any());
+    }
+
     private PaymentTransaction pendingTransaction() {
         when(program.getPriceStars()).thenReturn(499);
-        return new PaymentTransaction(user, program, "payload");
+        return new PaymentTransaction(user, program, "payload", Instant.now().plus(Duration.ofHours(1)));
     }
 }
