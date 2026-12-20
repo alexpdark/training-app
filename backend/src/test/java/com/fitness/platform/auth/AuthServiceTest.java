@@ -3,6 +3,7 @@ package com.fitness.platform.auth;
 import com.fitness.platform.user.User;
 import com.fitness.platform.user.UserRepository;
 import com.fitness.platform.user.UserRole;
+import com.fitness.platform.config.ApiRateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,6 +44,8 @@ class AuthServiceTest {
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
     @Mock
+    private ApiRateLimiter rateLimiter;
+    @Mock
     private User user;
     @Mock
     private Jwt jwt;
@@ -51,7 +54,7 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(verifier, userRepository, jwtEncoder, refreshTokenRepository,
+        authService = new AuthService(verifier, userRepository, jwtEncoder, refreshTokenRepository, rateLimiter,
                 "bot-token", "fitness-platform-api", Duration.ofMinutes(30), Duration.ofDays(30));
         lenient().when(user.getId()).thenReturn(5L);
         lenient().when(user.getRole()).thenReturn(UserRole.USER);

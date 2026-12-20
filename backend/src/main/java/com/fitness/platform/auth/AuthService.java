@@ -2,6 +2,7 @@ package com.fitness.platform.auth;
 
 import com.fitness.platform.user.User;
 import com.fitness.platform.user.UserRepository;
+import com.fitness.platform.config.ApiRateLimiter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -28,6 +29,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final JwtEncoder jwtEncoder;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final ApiRateLimiter rateLimiter;
     private final String botToken;
     private final String issuer;
     private final Duration expiration;
@@ -38,14 +40,16 @@ public class AuthService {
                        UserRepository userRepository,
                        JwtEncoder jwtEncoder,
                        RefreshTokenRepository refreshTokenRepository,
+                       ApiRateLimiter rateLimiter,
                        @Value("${app.telegram.bot-token}") String botToken,
                        @Value("${app.jwt.issuer}") String issuer,
                        @Value("${app.jwt.expiration}") Duration expiration,
-                       @Value("${app.jwt.refresh-expiration:PT720H}") Duration refreshExpiration) {
+                       @Value("${app.jwt.refresh-expiration:P30D}") Duration refreshExpiration) {
         this.verifier = verifier;
         this.userRepository = userRepository;
         this.jwtEncoder = jwtEncoder;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.rateLimiter = rateLimiter;
         this.botToken = botToken;
         this.issuer = issuer;
         this.expiration = expiration;
@@ -57,6 +61,7 @@ public class AuthService {
         TelegramUserData telegramUser = verifier.verify(initData, botToken);
         User user = userRepository.findByTelegramUserId(telegramUser.id())
                 .orElseGet(() -> userRepository.save(User.create(telegramUser.id())));
+        rateLimiter.checkAuthUser(user.getId());
 
         return issueTokens(user);
     }
@@ -67,6 +72,7 @@ public class AuthService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
         Instant now = Instant.now();
         long userId = oldToken.getUser().getId();
+        rateLimiter.checkRefreshUser(userId);
         if (oldToken.getRevokedAt() != null) {
             refreshTokenRepository.revokeAllActiveByUserId(userId, now);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token reuse detected");
@@ -78,12 +84,12 @@ public class AuthService {
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User no longer exists"));
-        String rawReplacement = newRefreshToken();
+        String replacementValue = newRefreshToken();
         RefreshToken replacement = refreshTokenRepository.saveAndFlush(new RefreshToken(
-                user, hash(rawReplacement), now.plus(refreshExpiration)
+                user, hash(replacementValue), now.plus(refreshExpiration)
         ));
         oldToken.replaceWith(replacement, now);
-        return issueTokens(user, rawReplacement);
+        return issueTokens(user, replacementValue);
     }
 
     @Transactional
@@ -93,14 +99,14 @@ public class AuthService {
     }
 
     private AuthResponse issueTokens(User user) {
-        String rawRefreshToken = newRefreshToken();
+        String refreshToken = newRefreshToken();
         refreshTokenRepository.save(new RefreshToken(
-                user, hash(rawRefreshToken), Instant.now().plus(refreshExpiration)
+                user, hash(refreshToken), Instant.now().plus(refreshExpiration)
         ));
-        return issueTokens(user, rawRefreshToken);
+        return issueTokens(user, refreshToken);
     }
 
-    private AuthResponse issueTokens(User user, String rawRefreshToken) {
+    private AuthResponse issueTokens(User user, String refreshToken) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(expiration);
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -113,13 +119,13 @@ public class AuthService {
         String token = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims
         )).getTokenValue();
-        return new AuthResponse(token, rawRefreshToken, "Bearer", expiresAt, user.getProfile() != null);
+        return new AuthResponse(token, refreshToken, "Bearer", expiresAt, user.getProfile() != null);
     }
 
     private String newRefreshToken() {
-        byte[] bytes = new byte[32];
-        secureRandom.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        byte[] value = new byte[32];
+        secureRandom.nextBytes(value);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(value);
     }
 
     private String hash(String token) {

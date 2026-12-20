@@ -18,14 +18,14 @@ infra/         Docker Compose и конфигурация инфраструкт
 docs/          архитектура, ER-диаграмма и контракт API
 ```
 
-## Локальная инфраструктура
+## Запуск через Docker Compose
 
 1. Создайте локальный файл окружения: `Copy-Item .env.example .env`.
-2. Замените `JWT_SECRET` криптографически случайным значением не короче 32 байт, задайте токен бота в `TELEGRAM_BOT_TOKEN` и отдельный секрет webhook в `TELEGRAM_WEBHOOK_SECRET`.
-3. Запустите PostgreSQL: `docker compose --env-file .env -f infra/docker-compose.yml up -d postgres`.
-4. Проверьте готовность контейнера: `docker compose --env-file .env -f infra/docker-compose.yml ps`.
+2. Замените все примерные секреты: `POSTGRES_PASSWORD`, `JWT_SECRET` (не короче 32 байт), `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET`; укажите публичный frontend origin в `CORS_ALLOWED_ORIGINS`.
+3. Соберите и запустите PostgreSQL, backend и frontend: `docker compose --env-file .env -f infra/docker-compose.yml up --build -d`.
+4. Откройте Mini App по `http://localhost:8081` (или порту `FRONTEND_PORT`) и проверьте состояние: `docker compose --env-file .env -f infra/docker-compose.yml ps`.
 
-`.env` содержит только локальные настройки и не должен попадать в git. Секреты Telegram Bot API и JWT задаются через окружение.
+PostgreSQL по умолчанию опубликован только на `127.0.0.1:5432`; backend доступен frontend внутри Docker-сети, наружу опубликован только frontend. `.env` не добавляйте в git. Compose использует профиль `prod`: Swagger отключён, а пароль БД, JWT secret, bot token и webhook secret обязательны. Для локальной разработки с Vite используйте `SPRING_PROFILES_ACTIVE=dev`.
 
 ## Frontend Mini App
 
@@ -46,16 +46,20 @@ Dev-сервер проксирует `/api` на `http://localhost:8080`; дл�
 При запущенном PostgreSQL запустите backend из корня репозитория:
 
 ```powershell
+$env:SPRING_PROFILES_ACTIVE = 'dev'
+$env:DATABASE_PASSWORD = (Get-Content .env | Where-Object { $_ -match '^POSTGRES_PASSWORD=' }).Split('=', 2)[1]
 $env:JWT_SECRET = (Get-Content .env | Where-Object { $_ -match '^JWT_SECRET=' }).Split('=', 2)[1]
 $env:TELEGRAM_BOT_TOKEN = (Get-Content .env | Where-Object { $_ -match '^TELEGRAM_BOT_TOKEN=' }).Split('=', 2)[1]
+$env:TELEGRAM_WEBHOOK_SECRET = (Get-Content .env | Where-Object { $_ -match '^TELEGRAM_WEBHOOK_SECRET=' }).Split('=', 2)[1]
 mvn -f backend/pom.xml spring-boot:run
 ```
 
-Swagger UI доступен по адресу `http://localhost:8080/swagger-ui.html`. Реализованные маршруты:
+Swagger UI доступен по адресу `http://localhost:8080/swagger-ui.html` только при активном профиле `dev`; в `prod` UI и `/v3/api-docs` отключены. Реализованные маршруты:
 
-- `POST /api/v1/auth/telegram` — тело `{ "initData": "<Telegram.WebApp.initData>" }`; проверяет подпись и срок действия, затем выдаёт JWT.
+- `POST /api/v1/auth/telegram` — тело `{ "initData": "<Telegram.WebApp.initData>" }`; проверяет подпись и срок действия, затем выдаёт access JWT и refresh token.
+- `POST /api/v1/auth/refresh` и `/api/v1/auth/logout` — ротация refresh token и завершение сессии.
 - `GET /api/v1/me` — текущий пользователь и состояние анкеты.
-- `GET/PUT /api/v1/profile` — получение и заполнение анкеты. PUT принимает `name`, `gender`, `age`, `heightCm`, `weightKg`, `trainingGoal`, `fitnessLevel`; текущий вес сохраняется в истории.
+- `GET/PUT /api/v1/profile` — получение и заполнение анкеты. PUT принимает `name`, `gender`, `age`, `heightCm`, `weightKg`, `trainingGoal`, `fitnessLevel`, `timezone`; текущий вес сохраняется в истории.
 - `GET/POST /api/v1/profile/weight` — история измерений и новая запись `{ "weightKg": 75.5, "measuredOn": "2026-12-04" }`.
 - `GET /api/v1/programs?access=FREE|PAID` и `GET /api/v1/programs/{id}` — каталог и публичное описание программы.
 - `GET /api/v1/programs/{id}/workouts` — содержимое программы; требует JWT, платная программа также требует подтверждённую запись о покупке.
@@ -69,7 +73,7 @@ Swagger UI доступен по адресу `http://localhost:8080/swagger-ui.
 - `POST /api/v1/purchases/{programId}/refund` — запросить возврат Stars для собственной покупки; сервис отзывает доступ только после подтверждения Bot API.
 - `/api/v1/admin/**` — управление пользователями, программами, занятиями, справочником упражнений и назначениями. Доступ ограничен ролью `ADMIN` на backend.
 
-Flyway автоматически создаёт схему и пять демонстрационных программ при запуске API. Миграции V3–V4 добавляют снимки назначений и название занятия в факт тренировки; V5–V8 добавляют отзыв доступа после возврата, архивирование упражнений, защиту от повторных открытых invoice и возможность повторной покупки после возврата; V9 согласует тип валюты платежа в PostgreSQL с JPA-моделью. Команда тестов: `mvn -f backend/pom.xml test`.
+Flyway автоматически создаёт схему и демонстрационные программы при запуске API. Миграции V3–V11 добавляют снимки тренировок, отзыв доступа, архивирование, защиту счетов, refresh tokens, TTL счетов и timezone профиля. Access JWT живёт 30 минут, refresh token — 30 дней; счёт действует час. Возврат доступен 48 часов и максимум после одной завершённой тренировки (оба значения настраиваются). Условия rate limiting задаются переменными `RATE_LIMIT_*`. Backend-тесты: `mvn -f backend/pom.xml test`; frontend build: `npm --prefix frontend run build`.
 
 ## Статус разработки
 

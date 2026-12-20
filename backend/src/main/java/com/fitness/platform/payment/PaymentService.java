@@ -3,6 +3,7 @@ package com.fitness.platform.payment;
 import com.fitness.platform.program.AccessType;
 import com.fitness.platform.program.ProgramPurchase;
 import com.fitness.platform.program.ProgramPurchaseRepository;
+import com.fitness.platform.config.ApiRateLimiter;
 import org.springframework.http.HttpStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,20 +23,24 @@ public class PaymentService {
     private final TelegramBotClient telegramBotClient;
     private final PurchaseRefundService refundService;
     private final PaymentInvoiceService invoiceService;
+    private final ApiRateLimiter rateLimiter;
 
     public PaymentService(PaymentTransactionRepository transactionRepository,
                           ProgramPurchaseRepository purchaseRepository,
                           TelegramBotClient telegramBotClient,
                           PurchaseRefundService refundService,
-                          PaymentInvoiceService invoiceService) {
+                          PaymentInvoiceService invoiceService,
+                          ApiRateLimiter rateLimiter) {
         this.transactionRepository = transactionRepository;
         this.purchaseRepository = purchaseRepository;
         this.telegramBotClient = telegramBotClient;
         this.refundService = refundService;
         this.invoiceService = invoiceService;
+        this.rateLimiter = rateLimiter;
     }
 
     public InvoiceResponse createInvoice(long userId, long programId) {
+        rateLimiter.checkPurchaseUser(userId);
         PendingInvoice invoice = invoiceService.createPendingInvoice(userId, programId);
         try {
             String invoiceLink = telegramBotClient.createInvoiceLink(

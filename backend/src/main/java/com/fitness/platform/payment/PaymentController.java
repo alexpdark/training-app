@@ -1,8 +1,11 @@
 package com.fitness.platform.payment;
 
+import com.fitness.platform.config.ApiRateLimiter;
+
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,16 +19,20 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class PaymentController {
     private final PaymentService paymentService;
+    private final ApiRateLimiter rateLimiter;
 
-    public PaymentController(PaymentService paymentService) {
+    public PaymentController(PaymentService paymentService, ApiRateLimiter rateLimiter) {
         this.paymentService = paymentService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/programs/{programId}/purchase")
     public PaymentService.InvoiceResponse createInvoice(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable long programId
+            @PathVariable long programId,
+            HttpServletRequest request
     ) {
+        rateLimiter.checkPurchaseIp(rateLimiter.clientIp(request));
         return paymentService.createInvoice(userId(jwt), programId);
     }
 

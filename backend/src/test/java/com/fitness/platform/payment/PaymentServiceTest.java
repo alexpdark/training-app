@@ -2,6 +2,7 @@ package com.fitness.platform.payment;
 
 import com.fitness.platform.program.ProgramPurchaseRepository;
 import com.fitness.platform.program.WorkoutProgram;
+import com.fitness.platform.config.ApiRateLimiter;
 import com.fitness.platform.user.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +33,8 @@ class PaymentServiceTest {
     private PurchaseRefundService refundService;
     @Mock
     private PaymentInvoiceService invoiceService;
+    @Mock
+    private ApiRateLimiter rateLimiter;
     @Mock
     private User user;
     @Mock
